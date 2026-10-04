@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parcelsentinel-edge"
+version = "0.1.0"
+description = "ParcelSentinel edge service (Raspberry Pi 4)"
+requires-python = ">=3.11"
+dependencies = [
+  "pyyaml>=6",
+  "pydantic>=2.5",
+  "jsonschema>=4.20",
+  "httpx>=0.27",
+  "argon2-cffi>=23.1",
+  "gpiozero>=2.0",
+]
+
+[project.optional-dependencies]
+# Hosted vision model (Anthropic Claude). Not needed for sim/tests.
+vision = ["anthropic>=0.60"]
+# Real GPIO on the Pi (Raspberry Pi OS Bookworm ships lgpio as a system package too).
+pi = ["lgpio>=0.2"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+include = ["edge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+  "slow: real-time tests that run ffmpeg for several seconds",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]

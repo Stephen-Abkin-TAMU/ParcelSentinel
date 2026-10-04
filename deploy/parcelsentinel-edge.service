@@ -1,0 +1,25 @@
+# systemd unit for the ParcelSentinel edge service on the Raspberry Pi.
+# Install:  sudo cp deploy/parcelsentinel-edge.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now parcelsentinel-edge
+# Assumes the repo is checked out at /home/pi/ParcelSentinel with a venv in .venv (see docs/BRINGUP.md).
+[Unit]
+Description=ParcelSentinel edge service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=gpio
+WorkingDirectory=/home/pi/ParcelSentinel
+EnvironmentFile=-/home/pi/ParcelSentinel/.env
+ExecStart=/home/pi/ParcelSentinel/.venv/bin/python -m edge.main
+Restart=always
+RestartSec=2
+# The service never needs to keep the latch energized across a crash: gpiozero releases
+# the pin on exit and the MOSFET gate pull-down holds the solenoid off (VERIFY ON ARRIVAL).
+KillSignal=SIGINT
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

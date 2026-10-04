@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npm run dev` (wrangler dev). Never commit .dev.vars.
+# Production values are Worker secrets set by a human with `npx wrangler secret put NAME`.
+DEVICE_TOKEN=dev-device-token
+MEDIA_SIGNING_KEY=dev-media-signing-key-change-me
+# Email notifier: "console" (default, logs only) or "resend" (HTTP email API).
+NOTIFIER=console
+# RESEND_API_KEY=
+# NOTIFY_FROM=ParcelSentinel <alerts@your-verified-domain.example>
