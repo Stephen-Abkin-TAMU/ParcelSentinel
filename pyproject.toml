@@ -18,7 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Hosted vision model (Anthropic Claude). Not needed for sim/tests.
-vision = ["anthropic>=0.60"]
+vision = ["anthropic>=1.11"]
 # Real GPIO on the Pi (Raspberry Pi OS Bookworm ships lgpio as a system package too).
 pi = ["lgpio>=0.2"]
 dev = ["pytest>=8", "ruff>=0.5"]
