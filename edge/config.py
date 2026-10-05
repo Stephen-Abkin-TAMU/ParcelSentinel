@@ -85,7 +85,7 @@ class CameraConfig(BaseModel):
 
 class CaptureConfig(BaseModel):
     segment_s: float = 2.0
-    buffer_retention_s: float = 60.0
+    buffer_retention_s: float = 120.0
     preroll_s: float = 5.0
     max_clip_s: float = 30.0
     reencode_sub: bool = True

@@ -52,7 +52,8 @@ export async function list(request, env) {
   await requireUser(env, request);
   const url = new URL(request.url);
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 50, 1), 200);
-  const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : null;
+  const beforeParam = Number(url.searchParams.get("before"));
+  const before = url.searchParams.has("before") && Number.isFinite(beforeParam) ? beforeParam : null;
   const cls = url.searchParams.get("class");
   const records = await listEvents(env.DB, { limit, before, eventClass: CLASSES.has(cls) ? cls : null });
   const events = await Promise.all(

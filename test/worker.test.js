@@ -55,6 +55,7 @@ describe("resident login", () => {
     expect(setCookie).toMatch(/Secure/);
     expect((await SELF.fetch(`${BASE}/api/auth/me`, { headers: { cookie } })).status).toBe(200);
     expect((await SELF.fetch(`${BASE}/api/events`, { headers: { cookie } })).status).toBe(200);
+    expect((await SELF.fetch(`${BASE}/api/events?before=abc`, { headers: { cookie } })).status).toBe(200);
     await post("/api/auth/logout", {}, { cookie });
     expect((await SELF.fetch(`${BASE}/api/auth/me`, { headers: { cookie } })).status).toBe(401);
   });

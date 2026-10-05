@@ -53,7 +53,7 @@ camera:
 
 capture:
   segment_s: 2.0              # rolling buffer segment length
-  buffer_retention_s: 60.0
+  buffer_retention_s: 120.0     # must exceed event.max_event_s + preroll_s + a margin
   preroll_s: 5.0
   max_clip_s: 30.0
   reencode_sub: true          # re-encode sub stream so segments cut on exact boundaries

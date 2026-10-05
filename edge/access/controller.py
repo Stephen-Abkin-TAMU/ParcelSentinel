@@ -54,9 +54,7 @@ class AccessController:
 
         if key == k.delivery_key:
             self._buffer = ""
-            if self._lockout_until is not None:
-                return
-            if self._package_present():
+            if self._lockout_until is not None or self._package_present():
                 self._emit(Entry(now, "delivery_key", "rejected"))
             else:
                 self._emit(Entry(now, "delivery_key", "accepted"))

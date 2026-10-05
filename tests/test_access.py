@@ -88,6 +88,17 @@ def test_wrong_pin_and_lockout(setup, cfg):
     assert kinds(box.log)[-2:] == [("pin", "valid"), ("latch", "released")]
 
 
+def test_delivery_key_rejected_during_lockout(setup, cfg):
+    ac, box, latch_pin = setup
+    box.package = True
+    for i in range(cfg.keypad.max_failures):
+        type_keys(ac, "0000*", 100.0 + i)
+    box.package = False
+    ac.handle_key("#", 106.0)
+    assert kinds(box.log)[-1] == ("delivery_key", "rejected")
+    assert latch_pin.state == 0
+
+
 def test_digits_are_never_logged(setup):
     ac, box, _ = setup
     type_keys(ac, "9137*", 100.0)

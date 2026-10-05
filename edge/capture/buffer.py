@@ -105,9 +105,9 @@ class SegmentRecorder:
         down_since: float | None = None
         while not self._stop.is_set():
             started = time.time()
-            with self._lock:
+            with self._lock, open(self.dir / f"ffmpeg-{self.stream}.log", "w") as errlog:
                 self._proc = subprocess.Popen(
-                    self.ffmpeg_args(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+                    self.ffmpeg_args(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errlog
                 )
             log.info("recorder %s connected to %s", self.stream, self.source.describe())
             if down_since is not None:
