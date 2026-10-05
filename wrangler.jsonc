@@ -9,5 +9,36 @@
     "run_worker_first": [
       "/api/*"
     ]
+  },
+
+  // Production storage bindings. Uncomment AFTER a human has created the resources
+  // (see README "Cloudflare setup") and pasted the real database_id. Until then the Worker
+  // deploys fine and /api/* answers 503 storage_not_configured.
+  //
+  // "d1_databases": [
+  //   { "binding": "DB", "database_name": "parcelsentinel-db", "database_id": "<paste id>", "migrations_dir": "migrations" }
+  // ],
+  // "r2_buckets": [
+  //   { "binding": "MEDIA", "bucket_name": "parcelsentinel-media" }
+  // ],
+  // "vars": { "NOTIFIER": "console", "MEDIA_URL_TTL_S": "300", "PUBLIC_BASE_URL": "https://<your worker url>" },
+
+  // Local development only (`npm run dev` = `wrangler dev --env local`). Local D1/R2 are
+  // simulated on disk under .wrangler/, so the placeholder id never reaches Cloudflare.
+  "env": {
+    "local": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "parcelsentinel-db",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "parcelsentinel-media" }
+      ],
+      "vars": { "NOTIFIER": "console", "MEDIA_URL_TTL_S": "300", "PUBLIC_BASE_URL": "http://localhost:8787" }
+    }
   }
 }

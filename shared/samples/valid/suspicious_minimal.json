@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "event_id": "8d1e2f3a-4b5c-4d6e-8f70-9a0b1c2d3e4f",
+  "t_start": 1760003600.0,
+  "t_end": 1760003630.0,
+  "trigger": "keypad",
+  "state_log": [
+    {
+      "t": 1760003600.0,
+      "kind": "pin",
+      "value": "invalid"
+    },
+    {
+      "t": 1760003602.0,
+      "kind": "pin",
+      "value": "invalid"
+    }
+  ],
+  "observations": [
+    {
+      "label": "pull_or_pry_lid",
+      "frame_index": 4,
+      "t": null
+    }
+  ],
+  "vision": {
+    "status": "ok"
+  },
+  "event_class": "potentially_suspicious",
+  "classification_trace": [
+    "rule potentially_suspicious: secure flow broken while the package was present"
+  ],
+  "media_keys": []
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parcelsentinel.local/shared/event.schema.json",
+  "title": "ParcelSentinel event record",
+  "description": "The one record that crosses from the edge (Pi) to the cloud (Worker). Edited here only; the Python edge and the JS Worker both validate against this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "t_start",
+    "t_end",
+    "trigger",
+    "state_log",
+    "observations",
+    "event_class",
+    "classification_trace",
+    "media_keys"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "event_id": { "type": "string", "pattern": "^[A-Za-z0-9-]{8,64}$" },
+    "device_id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+    "t_start": { "type": "number", "minimum": 0, "description": "Unix seconds" },
+    "t_end": { "type": "number", "minimum": 0, "description": "Unix seconds" },
+    "trigger": { "enum": ["motion", "lid", "package", "keypad", "camera"] },
+    "ended_by": { "enum": ["idle", "max_duration"] },
+    "initial_state": { "$ref": "#/$defs/box_state" },
+    "final_state": { "$ref": "#/$defs/box_state" },
+    "state_log": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": { "$ref": "#/$defs/state_entry" }
+    },
+    "observations": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/observation" }
+    },
+    "vision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["ok", "unavailable", "skipped"] },
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "attempts": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "error": { "type": ["string", "null"], "maxLength": 500 }
+      }
+    },
+    "event_class": {
+      "enum": ["delivery", "authorized_retrieval", "potentially_suspicious", "no_relevant_event"]
+    },
+    "classification_trace": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "type": "string", "maxLength": 500 }
+    },
+    "media_keys": {
+      "type": "array",
+      "maxItems": 40,
+      "items": { "type": "string", "pattern": "^events/[A-Za-z0-9-]{8,64}/[A-Za-z0-9_.-]{1,64}$" }
+    }
+  },
+  "$defs": {
+    "box_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package_present", "lid_closed"],
+      "properties": {
+        "package_present": { "type": "boolean" },
+        "lid_closed": { "type": "boolean" },
+        "motion": { "type": "boolean" },
+        "latch_released": { "type": "boolean" },
+        "last_pin_result": { "type": ["string", "null"], "enum": ["valid", "invalid", "rejected_locked_out", null] }
+      }
+    },
+    "state_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "kind", "value"],
+      "properties": {
+        "t": { "type": "number", "minimum": 0 },
+        "kind": { "enum": ["package", "lid", "motion", "latch", "pin", "delivery_key", "lockout", "camera"] },
+        "value": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "package" } } }, "then": { "properties": { "value": { "enum": ["present", "absent"] } } } },
+        { "if": { "properties": { "kind": { "const": "lid" } } }, "then": { "properties": { "value": { "enum": ["open", "closed"] } } } },
+        { "if": { "properties": { "kind": { "const": "motion" } } }, "then": { "properties": { "value": { "enum": ["active", "inactive"] } } } },
+        { "if": { "properties": { "kind": { "const": "latch" } } }, "then": { "properties": { "value": { "enum": ["released", "engaged"] } } } },
+        { "if": { "properties": { "kind": { "const": "pin" } } }, "then": { "properties": { "value": { "enum": ["valid", "invalid", "rejected_locked_out"] } } } },
+        { "if": { "properties": { "kind": { "const": "delivery_key" } } }, "then": { "properties": { "value": { "enum": ["accepted", "rejected"] } } } },
+        { "if": { "properties": { "kind": { "const": "lockout" } } }, "then": { "properties": { "value": { "enum": ["started", "ended"] } } } },
+        { "if": { "properties": { "kind": { "const": "camera" } } }, "then": { "properties": { "value": { "enum": ["person", "motion"] } } } }
+      ]
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "frame_index"],
+      "properties": {
+        "label": {
+          "enum": ["approach", "carry_package", "place_package", "remove_package", "open_lid", "pull_or_pry_lid", "touch_box", "leave", "none"]
+        },
+        "frame_index": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "t": { "type": ["number", "null"] }
+      }
+    }
+  }
+}

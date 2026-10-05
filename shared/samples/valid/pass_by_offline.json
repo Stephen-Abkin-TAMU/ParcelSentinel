@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "event_id": "0a1b2c3d4e5f60718293",
+  "t_start": 1760007200.0,
+  "t_end": 1760007210.0,
+  "trigger": "motion",
+  "state_log": [
+    {
+      "t": 1760007200.0,
+      "kind": "motion",
+      "value": "active"
+    },
+    {
+      "t": 1760007204.0,
+      "kind": "motion",
+      "value": "inactive"
+    }
+  ],
+  "observations": [],
+  "vision": {
+    "status": "unavailable",
+    "attempts": 2,
+    "error": "ConnectionError: offline"
+  },
+  "event_class": "no_relevant_event",
+  "classification_trace": [
+    "rule no_relevant_event: trigger with no package, lid, or PIN change"
+  ],
+  "media_keys": []
+}

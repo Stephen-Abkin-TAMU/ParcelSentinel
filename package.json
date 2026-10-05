@@ -3,10 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "dev": "wrangler dev --env local",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply parcelsentinel-db --local --env local",
+    "db:seed:local": "node scripts/seed.mjs --local"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.22.0",
+    "vitest": "4.1.0",
     "wrangler": "^4.47.0"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.1"
   }
 }

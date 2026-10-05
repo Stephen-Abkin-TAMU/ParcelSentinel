@@ -7,12 +7,53 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <main class="card">
-    <h1>ParcelSentinel</h1>
-    <p>Cloudflare deployment is working.CI test</p>
+  <header class="topbar">
+    <a class="brand" href="#/">ParcelSentinel</a>
+    <nav id="nav" hidden>
+      <span id="who"></span>
+      <button id="logout" class="link">Log out</button>
+    </nav>
+  </header>
 
-    <button id="check-secret">Check backend secret</button>
-    <p id="result"></p>
+  <main id="app">
+    <!-- Login: no event data is ever in this file; everything comes from /api/* after login. -->
+    <section id="view-login" class="card narrow" hidden>
+      <h1>Sign in</h1>
+      <form id="login-form">
+        <label>Email <input name="email" type="email" autocomplete="username" required /></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+        <button type="submit">Sign in</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="view-setup" class="card narrow" hidden>
+      <h1>Backend not set up yet</h1>
+      <p>The Worker is deployed, but its D1/R2 storage is not configured. See the README section
+        "Cloudflare setup".</p>
+    </section>
+
+    <section id="view-list" hidden>
+      <div class="toolbar">
+        <h1>Events</h1>
+        <select id="filter" aria-label="Filter by class">
+          <option value="">All classes</option>
+          <option value="delivery">Delivery</option>
+          <option value="authorized_retrieval">Authorized retrieval</option>
+          <option value="potentially_suspicious">Potentially suspicious</option>
+          <option value="no_relevant_event">No relevant event</option>
+        </select>
+        <button id="refresh">Refresh</button>
+      </div>
+      <p id="list-empty" class="muted" hidden>No events yet.</p>
+      <ul id="event-list" class="event-list"></ul>
+      <button id="more" hidden>Load older</button>
+    </section>
+
+    <section id="view-detail" hidden>
+      <p><a href="#/">&larr; All events</a></p>
+      <div id="detail"></div>
+    </section>
   </main>
 
   <script src="/app.js"></script>
