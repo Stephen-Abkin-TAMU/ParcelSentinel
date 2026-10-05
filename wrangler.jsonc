@@ -11,6 +11,11 @@
     ]
   },
 
+  // Required by `wrangler preview`, which Cloudflare Workers Builds runs for non-production
+  // branches (PR previews). Assets and compatibility settings come from the top level; storage
+  // bindings are deliberately not listed, so previews answer 503 and never touch production data.
+  "previews": {},
+
   // Production storage bindings. Uncomment AFTER a human has created the resources
   // (see README "Cloudflare setup") and pasted the real database_id. Until then the Worker
   // deploys fine and /api/* answers 503 storage_not_configured.
