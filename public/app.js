@@ -111,7 +111,11 @@
     const obsByFrame = {};
     for (const o of ev.observations) (obsByFrame[o.frame_index] ||= []).push(o.label);
     const t0 = ev.t_start;
-    const rel = (t) => (t === null || t === undefined ? "" : `+${(t - t0).toFixed(1)} s`);
+    const rel = (t) => {
+      if (t === null || t === undefined) return "";
+      const d = t - t0;
+      return `${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(1)} s`;
+    };
 
     box.replaceChildren(
       el("h1", {}, badge(ev.event_class), " ", fmtTime(ev.t_start)),

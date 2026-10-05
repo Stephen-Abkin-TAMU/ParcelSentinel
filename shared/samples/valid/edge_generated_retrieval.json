@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "event_id": "1e2c72db-2e5a-4930-9010-f589de5e7f94",
+  "device_id": "pi-01",
+  "t_start": 1760000000.1,
+  "t_end": 1760000014.1499865,
+  "trigger": "motion",
+  "ended_by": "idle",
+  "initial_state": {
+    "package_present": true,
+    "lid_closed": true,
+    "motion": false,
+    "latch_released": false,
+    "last_pin_result": null
+  },
+  "final_state": {
+    "package_present": false,
+    "lid_closed": true,
+    "motion": false,
+    "latch_released": false,
+    "last_pin_result": "valid"
+  },
+  "state_log": [
+    {
+      "t": 1760000000.1,
+      "kind": "motion",
+      "value": "active"
+    },
+    {
+      "t": 1760000001.999998,
+      "kind": "pin",
+      "value": "valid"
+    },
+    {
+      "t": 1760000001.999998,
+      "kind": "latch",
+      "value": "released"
+    },
+    {
+      "t": 1760000003.099997,
+      "kind": "lid",
+      "value": "open"
+    },
+    {
+      "t": 1760000005.0999951,
+      "kind": "package",
+      "value": "absent"
+    },
+    {
+      "t": 1760000007.0499933,
+      "kind": "latch",
+      "value": "engaged"
+    },
+    {
+      "t": 1760000007.0999932,
+      "kind": "lid",
+      "value": "closed"
+    },
+    {
+      "t": 1760000009.0999913,
+      "kind": "motion",
+      "value": "inactive"
+    }
+  ],
+  "observations": [
+    {
+      "label": "approach",
+      "frame_index": 0,
+      "t": 1759999995.85
+    },
+    {
+      "label": "open_lid",
+      "frame_index": 2,
+      "t": 1759999998.85
+    },
+    {
+      "label": "remove_package",
+      "frame_index": 4,
+      "t": 1760000001.85
+    },
+    {
+      "label": "leave",
+      "frame_index": 7,
+      "t": 1760000006.35
+    }
+  ],
+  "vision": {
+    "status": "ok",
+    "provider": "stub",
+    "model": "stub-v1",
+    "attempts": 1,
+    "error": null
+  },
+  "event_class": "authorized_retrieval",
+  "classification_trace": [
+    "start state: package present, lid closed",
+    "rule authorized_retrieval: +1.9s pin valid -> +1.9s latch released -> +3.0s lid open -> +5.0s package absent -> +7.0s lid closed"
+  ],
+  "media_keys": [
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/clip.mp4",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_00.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_01.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_02.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_03.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_04.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_05.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_06.jpg",
+    "events/1e2c72db-2e5a-4930-9010-f589de5e7f94/frame_07.jpg"
+  ]
+}

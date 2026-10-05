@@ -83,7 +83,7 @@ def classify(
     t_last = log[-1].t if log else t0
 
     def at(t: float) -> str:
-        return f"+{t - t0:.1f}s"
+        return f"{t - t0:+.1f}s"
 
     trace = [
         f"start state: package {'present' if initial.package_present else 'absent'}, "
