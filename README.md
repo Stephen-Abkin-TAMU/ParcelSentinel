@@ -38,6 +38,7 @@ Configuration lives in [`config/edge.yaml`](config/edge.yaml) (committed default
 ```bash
 SIM=1 python -m edge.main            # run the live service loop in sim mode (Ctrl+C to stop)
 python -m edge.tools.set_pin         # set the resident PIN (stores an argon2 hash, never the digits)
+python -m edge.tools.hwcheck --help  # bring-up checks: sensors, keypad, camera, clip, vision, upload
 python -m edge.main                  # on the Pi, real hardware (normally run by systemd)
 ```
 
@@ -51,6 +52,13 @@ cp .dev.vars.example .dev.vars                 # local-only secrets for wrangler
 npm run db:migrate:local                       # apply D1 migrations to the local D1
 npm run db:seed:local -- --email you@example.com   # create a resident login (prompts for password)
 npm run dev                                    # http://localhost:8787
+```
+
+Full local demo: with `npm run dev` running, push the six simulated scenarios (records, clips and frames)
+into the local Worker and browse them in the dashboard:
+
+```bash
+python -m edge.sim --upload http://localhost:8787 --token dev-device-token
 ```
 
 `npm run dev` uses the `local` wrangler environment, which carries placeholder D1/R2 bindings so local

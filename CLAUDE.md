@@ -9,7 +9,7 @@ event from the ORDER of things that happened (sensors + PIN + what the camera sa
   `public/` via the `ASSETS` binding, `run_worker_first: ["/api/*"]`), `package.json` scripts
   `dev` (wrangler dev) and `deploy` (wrangler deploy).
 - **CI/CD is Cloudflare Workers Builds:** pushes to the repo build and deploy through Cloudflare's Git
-  integration. There is no `.github/workflows/`. Pushing to `main` = production deploy.
+  integration. `.github/workflows/ci.yml` only runs lint + tests (never deploys). Pushing to `main` = production deploy.
   Work on branches and open PRs. Never push to main.
 - Keep the Worker name, `main`, and assets setup in `wrangler.jsonc` unchanged unless a change is required
   (e.g., adding D1/R2 bindings), and explain any change in the PR. `npm run deploy` must keep working.
