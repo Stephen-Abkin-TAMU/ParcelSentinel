@@ -3,18 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ParcelSentinel</title>
+  <meta name="theme-color" content="#163f36" />
+  <meta name="description" content="ParcelSentinel — a capstone prototype for understanding and protecting residential deliveries." />
+  <title>ParcelSentinel · Your deliveries, understood</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <main class="card">
-    <h1>ParcelSentinel</h1>
-    <p>Cloudflare deployment is working.CI test</p>
-
-    <button id="check-secret">Check backend secret</button>
-    <p id="result"></p>
-  </main>
-
+  <div id="app"></div>
+  <dialog id="event-dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/demo-data.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
