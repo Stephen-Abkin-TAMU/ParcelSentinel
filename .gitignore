@@ -1,5 +1,7 @@
 node_modules/
 .dev.vars*
 .env*
+!.env.example
+!.dev.vars.example
 .wrangler/
 .DS_Store
