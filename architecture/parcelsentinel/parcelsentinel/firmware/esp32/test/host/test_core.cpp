@@ -1,0 +1,270 @@
+// Host unit tests for the firmware core (no board needed). Build and run from
+// firmware/esp32 with the command in README.md.
+#include <stdio.h>
+#include <string.h>
+
+#include <string>
+#include <vector>
+
+#include "flat_json.h"
+#include "sentinel_core.h"
+
+using sentinel::Config;
+using sentinel::Core;
+using sentinel::FlatJson;
+
+static int failures = 0;
+#define CHECK(cond)                                                     \
+  do {                                                                  \
+    if (!(cond)) {                                                      \
+      printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
+      ++failures;                                                       \
+    }                                                                   \
+  } while (0)
+
+struct FakeIo : sentinel::Io {
+  bool latch = false, led = false, buzzer = false;
+  int latch_writes_on = 0;
+  std::vector<std::string> lines;
+  void setLatch(bool e) override { latch = e; if (e) ++latch_writes_on; }
+  void setLed(bool on) override { led = on; }
+  void setBuzzer(bool on) override { buzzer = on; }
+  void sendLine(const char* l) override { lines.push_back(l); }
+  bool tare() override { return true; }
+  bool calibrate(float) override { return true; }
+
+  // Most recent line containing `needle`, or "".
+  std::string last(const char* needle) const {
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+      if (it->find(needle) != std::string::npos) return *it;
+    return "";
+  }
+  int count(const char* needle) const {
+    int n = 0;
+    for (auto& l : lines) n += l.find(needle) != std::string::npos;
+    return n;
+  }
+};
+
+static const char* HB = "{\"type\":\"heartbeat\"}";
+
+static std::string cmd(const char* c, const char* extra = "") {
+  return std::string("{\"type\":\"command\",\"cmd\":\"") + c + "\",\"request_id\":\"r1\"" + extra + "}";
+}
+
+static void test_boot_locked() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  CHECK(!io.latch && !core.latchUnlocked());
+  CHECK(io.last("\"type\":\"state\"").find("\"lock_state\":\"LOCKED\"") != std::string::npos);
+}
+
+static void test_unlock_relock_and_clamp() {
+  FakeIo io;
+  Config cfg;
+  cfg.max_unlock_ms = 3000;
+  Core core(io, cfg);
+  core.begin(0);
+  core.onLine(HB, 10);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":60,\"reason\":\"X\"").c_str(), 20);
+  CHECK(io.latch);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  CHECK(io.last("\"ack\"").find("\"lock_state\":\"UNLOCKED\"") != std::string::npos);
+  for (uint32_t t = 20; t < 3010; t += 100) { core.onLine(HB, t); core.tick(t); }
+  CHECK(io.latch);                  // still within the clamped 3 s
+  core.onLine(HB, 3020);
+  core.tick(3020);
+  CHECK(!io.latch);                 // clamped, not 60 s
+}
+
+static void test_short_unlock() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  core.onLine(HB, 0);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":0.5").c_str(), 100);
+  core.tick(599);
+  CHECK(io.latch);
+  core.tick(600);
+  CHECK(!io.latch);
+}
+
+static void test_unlock_rejected_until_link_established() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":2").c_str(), 10);  // first message ever
+  CHECK(!io.latch);
+  CHECK(io.last("\"ack\"").find("REJECTED") != std::string::npos);
+  core.onLine(HB, 20);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":2").c_str(), 30);
+  CHECK(io.latch);
+}
+
+static void test_link_loss_locks() {
+  FakeIo io;
+  Config cfg;
+  cfg.link_timeout_ms = 1500;
+  Core core(io, cfg);
+  core.begin(0);
+  core.onLine(HB, 0);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":10").c_str(), 100);
+  core.tick(1500);
+  CHECK(io.latch && core.linkUp());
+  core.tick(1600);                  // 1500 ms since the last message
+  CHECK(!io.latch && !core.linkUp());
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":10").c_str(), 1700);
+  CHECK(!io.latch);                 // UNLOCK alone can't revive the link
+  core.onLine(HB, 1800);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":10").c_str(), 1810);
+  CHECK(io.latch);
+}
+
+static void test_bad_input_never_unlocks() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  core.onLine(HB, 0);
+  const char* bad[] = {
+      "garbage",
+      "{\"type\":\"command\",\"cmd\":\"UNLOCK\",\"duration_s\":{\"x\":1}}",
+      "{\"type\":\"command\",\"cmd\":\"UNLOCK\",\"duration_s\":-5,\"request_id\":\"a\"}",
+      "{\"type\":\"command\",\"cmd\":\"UNLOCK\",\"duration_s\":\"5\",\"request_id\":\"b\"}",
+      "{\"type\":\"command\",\"cmd\":\"UNLOCK\",\"request_id\":\"c\"}",
+      "{\"type\":\"command\",\"cmd\":\"unlock\",\"duration_s\":5,\"request_id\":\"d\"}",
+      "{\"type\":\"command\",\"cmd\":\"UNLOCK\",\"duration_s\":5",
+      "{\"cmd\":\"UNLOCK\",\"duration_s\":5}",
+  };
+  for (const char* line : bad) core.onLine(line, 10);
+  core.tick(20);
+  CHECK(!io.latch && io.latch_writes_on == 0);
+  // a, b, c (bad/missing duration) and d (unknown cmd) get ERROR acks; the
+  // rest are unparseable and ignored without an ack.
+  CHECK(io.count("\"result\":\"ERROR\"") == 4);
+}
+
+static void test_door_debounce_and_tamper() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  core.onLine(HB, 0);
+  core.onDoorRaw(true, 100);
+  core.onDoorRaw(true, 120);
+  CHECK(!core.doorOpen());          // bounce shorter than 50 ms
+  core.onDoorRaw(false, 130);
+  core.onDoorRaw(true, 200);
+  core.onDoorRaw(true, 260);
+  CHECK(core.doorOpen() && core.tamper());   // opened while locked
+  core.onDoorRaw(false, 300);
+  core.onDoorRaw(false, 360);
+  CHECK(!core.doorOpen() && !core.tamper());
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 400);
+  core.onDoorRaw(true, 500);
+  core.onDoorRaw(true, 560);
+  CHECK(core.doorOpen() && !core.tamper());  // authorized opening
+}
+
+static void test_package_hysteresis() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  uint32_t t = 0;
+  for (; t < 1000; t += 100) core.onWeight(150, t);  // between thresholds
+  CHECK(!core.packagePresent());
+  for (; t < 1300; t += 100) core.onWeight(1500, t);
+  CHECK(!core.packagePresent());    // not settled yet
+  for (; t < 2500; t += 100) core.onWeight(1500, t);
+  CHECK(core.packagePresent());
+  for (; t < 4000; t += 100) core.onWeight(150, t);  // above off threshold
+  CHECK(core.packagePresent());
+  for (; t < 5500; t += 100) core.onWeight(0, t);
+  CHECK(!core.packagePresent());
+  core.onLoadCellFault(true, t);
+  for (; t < 7000; t += 100) core.onWeight(2000, t);
+  CHECK(!core.packagePresent());    // frozen while the load cell is faulted
+  core.tick(t);
+  CHECK(io.last("\"type\":\"state\"").find("\"load_cell_ok\":false") != std::string::npos);
+}
+
+static void test_keypad() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  for (char k : std::string("1234#")) core.onKey(k, 10);
+  CHECK(io.last("pin_entered").find("\"pin\":\"1234\"") != std::string::npos);
+  int n = io.count("pin_entered");
+  for (char k : std::string("12#")) core.onKey(k, 20);       // too short
+  CHECK(io.count("pin_entered") == n);
+  for (char k : std::string("99*5678#")) core.onKey(k, 30);  // '*' clears
+  CHECK(io.last("pin_entered").find("\"pin\":\"5678\"") != std::string::npos);
+  core.onKey('1', 40);
+  core.onKey('2', 40);
+  core.tick(40 + 10000);            // idle timeout discards "12"
+  for (char k : std::string("3456#")) core.onKey(k, 20000);
+  CHECK(io.last("pin_entered").find("\"pin\":\"3456\"") != std::string::npos);
+  for (char k : std::string("123456789#")) core.onKey(k, 30000);  // 9th digit dropped
+  CHECK(io.last("pin_entered").find("\"pin\":\"12345678\"") != std::string::npos);
+}
+
+static void test_clock_wrap() {
+  FakeIo io;
+  Core core(io);
+  uint32_t t0 = 0xFFFFFF00u;
+  core.begin(t0);
+  core.onLine(HB, t0);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":1").c_str(), t0);
+  core.onLine(HB, t0 + 500);        // wraps past zero
+  core.tick(t0 + 500);
+  CHECK(io.latch);
+  core.onLine(HB, t0 + 1000);
+  core.tick(t0 + 1000);
+  CHECK(!io.latch);
+}
+
+static void test_flat_json() {
+  FlatJson j;
+  CHECK(j.parse("{\"a\":1,\"b\":\"x\\\"y\",\"c\":true,\"d\":null,\"e\":-2.5e1}"));
+  double d = 0;
+  const char* s = nullptr;
+  bool b = false;
+  CHECK(j.getNumber("a", &d) && d == 1);
+  CHECK(j.getString("b", &s) && strcmp(s, "x\"y") == 0);
+  CHECK(j.getBool("c", &b) && b);
+  CHECK(j.getNumber("e", &d) && d == -25);
+  CHECK(!j.getNumber("b", &d));
+  CHECK(j.parse("  {}  "));
+  CHECK(!j.parse("{\"a\":[1]}"));
+  CHECK(!j.parse("{\"a\":1} trailing"));
+  CHECK(!j.parse("{\"a\":1,}"));
+  CHECK(!j.parse("{\"a\" 1}"));
+  CHECK(!j.parse("[]"));
+  std::string long_str = "{\"a\":\"" + std::string(100, 'x') + "\"}";
+  CHECK(!j.parse(long_str.c_str()));
+  char out[16];
+  CHECK(sentinel::jsonEscape("a\"b\\c", out, sizeof(out)) && strcmp(out, "a\\\"b\\\\c") == 0);
+  CHECK(!sentinel::jsonEscape("0123456789abcdefgh", out, sizeof(out)));
+}
+
+int main() {
+  struct { const char* name; void (*fn)(); } tests[] = {
+      {"boot_locked", test_boot_locked},
+      {"unlock_relock_and_clamp", test_unlock_relock_and_clamp},
+      {"short_unlock", test_short_unlock},
+      {"unlock_rejected_until_link_established", test_unlock_rejected_until_link_established},
+      {"link_loss_locks", test_link_loss_locks},
+      {"bad_input_never_unlocks", test_bad_input_never_unlocks},
+      {"door_debounce_and_tamper", test_door_debounce_and_tamper},
+      {"package_hysteresis", test_package_hysteresis},
+      {"keypad", test_keypad},
+      {"clock_wrap", test_clock_wrap},
+      {"flat_json", test_flat_json},
+  };
+  for (auto& t : tests) {
+    int before = failures;
+    t.fn();
+    printf("%s %s\n", failures == before ? "ok  " : "FAIL", t.name);
+  }
+  printf("%s: %d failure(s)\n", failures ? "FAILED" : "PASSED", failures);
+  return failures ? 1 : 0;
+}

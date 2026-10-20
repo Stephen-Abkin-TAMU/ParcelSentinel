@@ -1,0 +1,41 @@
+[Unit]
+Description=ParcelSentinel controller
+Documentation=file:///opt/parcelsentinel/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sentinel
+Group=sentinel
+SupplementaryGroups=dialout video
+WorkingDirectory=/opt/parcelsentinel
+# Credential/event database: /var/lib/parcelsentinel/parcelsentinel.db (owned by sentinel, 0700)
+StateDirectory=parcelsentinel
+StateDirectoryMode=0700
+Environment=PYTHONUNBUFFERED=1
+Environment=PARCELSENTINEL_HAL=real
+# Stable path to the ESP32; find yours with: ls /dev/serial/by-id/
+#Environment=PARCELSENTINEL_SERIAL=/dev/serial/by-id/usb-Silicon_Labs_CP2102_...
+Environment=LOG_LEVEL=INFO
+ExecStart=/opt/parcelsentinel/.venv/bin/python -m controller.main
+
+# Restart on crash, but stop hammering if it's crash-looping (bad wiring, etc.)
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# SIGTERM -> controller closes HAL -> LOCK sent to ESP32 before exit.
+# Even if this fails, the ESP32 locks once the heartbeat stops.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+# Light hardening that doesn't interfere with the USB serial port or /dev/video*
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
