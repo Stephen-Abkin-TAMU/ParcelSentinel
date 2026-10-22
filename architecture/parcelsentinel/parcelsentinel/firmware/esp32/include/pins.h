@@ -32,12 +32,12 @@ constexpr int PIN_LED = 25;     // status LED (via resistor)
 constexpr int PIN_BUZZER = 33;  // active buzzer module, HIGH = on
 
 // Keypad adapter: PCF8574 (0x20-0x27) or PCF8574A (0x38-0x3F); the firmware
-// probes these at boot, preferring KEYPAD_I2C_ADDR. Keypad ribbon pins 1-4
-// (rows) go to P0-P3, pins 5-8 (columns) to P4-P7.
+// probes these at boot, preferring KEYPAD_I2C_ADDR.
+// this map matches the physical keypad wiring tested on the hardware
 constexpr uint8_t KEYPAD_I2C_ADDR = 0x20;
 constexpr char KEYPAD_MAP[4][4] = {
-    {'1', '2', '3', 'A'},
-    {'4', '5', '6', 'B'},
-    {'7', '8', '9', 'C'},
-    {'*', '0', '#', 'D'},
+    {'D', '#', '0', '*'},
+    {'C', '9', '8', '7'},
+    {'B', '6', '5', '4'},
+    {'A', '3', '2', '1'},
 };
