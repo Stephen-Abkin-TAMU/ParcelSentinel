@@ -1,6 +1,6 @@
 # ParcelSentinel prototype design and engineering handoff
 
-Last updated: October 12, 2026. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
+Last updated: October 23, 2026. The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); the sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
 
 ## What this milestone demonstrates
 
@@ -16,7 +16,7 @@ Sign in (user1 / example)
        └─ Master report: chronology + cross-event reasoning + evidence links
 ```
 
-There is no live model, camera, device connection, notification system, database, or real authentication service. All records and reports are authored examples. The only existing API is the preserved `/api/secret-check` infrastructure check.
+Within this fictional demo there is no live model, camera, device connection, notification system, database, or real authentication service. All records and reports are authored examples. The demo uses only the preserved `/api/secret-check` infrastructure check.
 
 ## Decisions and their reasons
 

@@ -3,6 +3,15 @@
   "name": "parcelsentinel",
   "main": "src/index.js",
   "compatibility_date": "2026-10-03",
+  "durable_objects": {
+    "bindings": [{ "name": "CAMERA_EVENTS", "class_name": "CameraEvents" }]
+  },
+  "migrations": [{ "tag": "camera-events-v1", "new_sqlite_classes": ["CameraEvents"] }],
+  "ai": { "binding": "AI" },
+  "vars": {
+    "CAMERA_INGEST_ENABLED": "false",
+    "CAMERA_AI_ENABLED": "false"
+  },
   "assets": {
     "directory": "./public/",
     "binding": "ASSETS",

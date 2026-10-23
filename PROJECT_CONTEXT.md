@@ -2,7 +2,20 @@
 
 > Living project context: this document is a starting point, not a final specification. Update it as decisions are made with the team. The current milestone below takes precedence over older suggestions elsewhere in this document.
 
-## Current agreed milestone — October 12, 2026
+## Current agreed milestone — October 23, 2026
+
+The user asked to connect Reolink camera email clips to the existing ParcelSentinel website and generate a summary for each event. This supersedes the older deferral of real ingestion and model selection below. Preserve the professor demo at `/`; add the protected camera workspace at `/live/`.
+
+- Camera: Reolink Lumus Pro/E450, Front Door. Person-only email alerts reach the dedicated project Gmail account. One received attachment was verified playable, 24.9 seconds long.
+- Pilot: five unique video attachments total, 8 MiB per original clip, at most six sampled frames in the first ten seconds, one AI call per event with a 600-token output limit. Failed calls consume their slot; no automatic retries or daily cap reset.
+- Keep the full original clip. A 10-second sampled analysis window is a starting point for testing, not evidence that the whole interaction was captured.
+- Cloudflare SQLite Durable Object stores bounded private clips and reports; Workers AI Llama 3.2 11B Vision is the selected pilot model. Free-tier resources only; no billing upgrade.
+- The Gmail bridge runs on a Mac/Pi and uses read-only IMAP EXAMINE and BODY.PEEK. It never sends, labels, moves, deletes, or marks messages. It must remain running for new events to arrive; this is not a cloud Gmail trigger.
+- Distinct backend keys authorize viewing and ingestion. Real footage is never served through the public demo login, GitHub, or static assets. Viewing sessions last eight hours.
+- Model license acceptance, Worker secrets, Gmail app-password access, production activation, and a real AI report are setup/verification requirements. Do not infer activation from the presence of code. See `docs/CAMERA_PILOT.md` and its validation record for current status.
+- Reports distinguish the camera detector from sampled visual interpretation. No identity, intent, access authorization, lock state, or package-sensor state is inferred. Physical lock authority remains local.
+
+## Previous milestone — October 12, 2026
 
 Build a polished, bare-bones resident website that the team can show a professor to demonstrate the vision. Preserve the existing Cloudflare Worker and GitHub deployment setup.
 
