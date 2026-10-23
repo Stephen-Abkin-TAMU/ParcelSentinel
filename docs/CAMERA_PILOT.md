@@ -65,13 +65,19 @@ The bridge's local dedup state lives in ignored `.camera-pilot/bridge.sqlite3`. 
 
 Cloudflare branch builds use `wrangler preview`. The explicit `previews` block gives each branch its own Durable Object namespace, keeps ingestion/AI disabled, and does not supply production camera secrets. Do not add camera keys to shared Preview Base secrets. Production data must stay in the production namespace.
 
+## Report writing style
+
+Individual reports lead with what people or objects do, in one or two short sentences. Master reports combine the actions and meaningful changes across events. Both omit camera/recording/frame narration, decor, clothing, guessed locations, and generic filler. Sampling limits and model provenance remain in the surrounding UI.
+
+For the requested revision of saved reports, `PATCH /api/live/events/:id/report` accepts a concise `summary` and the `expectedSummary` being replaced. A same-origin viewer session is required. A stale edit returns 409; a deleted clip returns 404. The original summary remains in the event record until deletion, and revised reports and downloads are explicitly marked as editorial revisions of existing text, with no new video analysis. Editing makes no AI call. Successful revisions clear the master, and the style version is included in its cache fingerprint. New visual reports use the activity-focused prompt directly.
+
 ## Delete clips and summarize the latest five
 
 Each camera card has **Delete clip**. A confirmation identifies the clip and explains that the website video chunks, sampled image, and event report are permanently removed. Any cached master report is cleared. Gmail attachments and Mac downloads are not touched. A digest-only tombstone prevents the same email attachment being re-uploaded; deleting media never resets the lifetime five-event processing budget. In-flight event inference cannot restore a deleted record.
 
 The **Master report** covers up to five latest retained clips by actual event time, in chronological order. Click **Generate master report** to synthesize the available individual AI summaries using the same Workers AI Llama model. With fewer than five clips it uses those available; missing event reports are explicitly marked. It does not re-watch video, establish identity across clips, or infer sensor/access state. Source links and a text download accompany the synthesis.
 
-A report is cached for the exact source set, including report status/text. Page refresh does not trigger inference. After a source changes or is deleted, the UI requests generation for the current set instead of showing outdated text. Concurrent clicks share the pending result. Failed calls are not retried for unchanged sources. Complete sentences are retained up to 150 words; repeated sentences, the model preamble, and incomplete trailing text are removed without another inference. The pilot allows at most ten master-report calls total, each capped at 350 output tokens, separately from the five per-clip calls. No paid upgrade is introduced. A report completing after its source was deleted is discarded.
+A report is cached for the exact source set, including report status/text. Page refresh does not trigger inference. After a source changes or is deleted, the UI requests generation for the current set instead of showing outdated text. Concurrent clicks share the pending result. Failed calls are not retried for unchanged sources. Up to four complete sentences and 90 words are retained; repeated sentences, the model preamble, explanatory notes, and incomplete trailing text are removed without another inference. The pilot allows at most ten master-report calls total, each capped at 350 output tokens, separately from the five per-clip calls. No paid upgrade is introduced. A report completing after its source was deleted is discarded.
 
 Deletion and master generation require a viewer session and a same-origin request. Bridge credentials cannot perform either action. No existing production clip is deleted as part of shipping these controls.
 
@@ -86,6 +92,7 @@ Deletion and master generation require a viewer session and a same-origin reques
 | GET/HEAD `/api/live/events/:id/video` | Viewer cookie | Original MP4, supports one byte range |
 | GET/HEAD `/api/live/events/:id/frames` | Viewer cookie | JPEG contact sheet |
 | DELETE `/api/live/events/:id` | Same-origin + viewer cookie | Delete stored clip, frames, event, and cached master; preserve processing budget |
+| PATCH `/api/live/events/:id/report` | Same-origin + viewer cookie | Edit saved summary with expected-current-text check; preserve original/provenance and clear master |
 | GET `/api/live/master` | Viewer cookie | Current source coverage and cached report; no inference |
 | POST `/api/live/master` | Same-origin + viewer cookie | Generate/cache a bounded synthesis of up to five event reports |
 | POST `/api/live/ingest` | Bridge bearer + enabled flag | Bounded multipart metadata/video/frames |
@@ -94,8 +101,8 @@ Report states: `pending`, `ready`, `failed`, `not_configured`. An interrupted pr
 
 ## Validation record
 
-- Fourteen automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation, saved prose recovery without another AI call, deletion authorization/cleanup/dedup, deletion during inference, master source selection/cache/concurrency, master failure/call limit, deletion during master generation, and repetition/truncation cleanup without new inference.
-- Production generated a real master report over all five retained event reports using one additional Workers AI call. Its repeated ending was normalized without repeating inference. Source coverage is explicitly five of five; the text download and source navigation were verified, and existing clips remain intact.
+- Seventeen automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation, saved prose recovery without another AI call, deletion authorization/cleanup/dedup, deletion during inference, master source selection/cache/concurrency, master failure/call limit, deletion during master generation, repetition/truncation cleanup without new inference, and editorial revision authorization, original/provenance preservation, stale/invalid edits, deletion protection, and zero-inference editing.
+- Production has five concise, editorially revised event summaries, with original prose preserved and edits labeled. Three exploratory model rewrite calls produced filler; the final saved edits use only actions in the original text and require no inference. The regenerated master uses Workers AI over all five revised summaries. Three master calls have been used in total, leaving seven; its repetitive tail is normalized to four sentences without another call. Source coverage remains five of five, and all clips remain intact.
 - Local isolated SQLite integration verified deletion removes the record and cached master while preserving the lifetime budget. Browser checks verified master generation with an explicitly labeled mock, source links, deletion-dialog cancellation, and the empty state after an API deletion. Real production clips were not deleted.
 - Three bridge tests pass: sender/subject/timezone parsing, strictly read-only IMAP command use, and refusal to redirect credentials.
 - Real received 24.9-second MP4: six frames extracted successfully (0, 2.025, 3.925, 5.925, 7.925, 9.825 seconds); original stored/retrieved byte-for-byte through the local SQLite Durable Object. Byte-range response matched source bytes.

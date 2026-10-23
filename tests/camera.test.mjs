@@ -179,8 +179,37 @@ test('master formatting removes repeated sentences and truncated tails without n
   const raw = 'Here is a concise paragraph summarizing the provided summaries: People appear near a desk. The clips do not establish a continuous interaction. The clips do not establish a continuous interaction. The clips do not establish a';
   assert.equal(normalizeMaster(raw), 'People appear near a desk. The clips do not establish a continuous interaction.');
   assert.throws(() => normalizeMaster('An incomplete response without punctuation'));
+  assert.equal(normalizeMaster('People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.'), 'People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent.');
+  assert.equal(normalizeMaster('A person sits at a desk. Note: The log uses plain prose. It follows the instructions.'), 'A person sits at a desk.');
   const { env, storage, calls } = setup(); const cookie = await signIn(env);
   await storage.put('master', { status: 'ready', summary: raw, fingerprint: await env.CAMERA_EVENTS.get().fingerprint([]) });
   const data = await (await cameraRoute(getPrivate('master', cookie), env)).json();
   assert.equal(data.summary, normalizeMaster(raw)); assert.equal(calls(), 0);
+});
+
+const editRequest = (id, cookie, summary, expectedSummary = report.summary, origin = base) => new Request(`${base}/api/live/events/${id}/report`, { method: 'PATCH', headers: { Cookie: cookie, Origin: origin }, body: JSON.stringify({ summary, expectedSummary }) });
+test('editorial revisions require viewer authorization, preserve provenance, and clear the master without inference', async () => {
+  const { env, storage, calls } = setup(); const id = 'c'.repeat(64), cookie = await signIn(env);
+  await storage.put(`event:${id}`, { ...metadata, reportStatus: 'ready', report }); await storage.put('master', { summary: 'Old synthesis' });
+  const summary = 'A person sits at a desk.';
+  assert.equal((await cameraRoute(editRequest(id, '', summary), env)).status, 401);
+  assert.equal((await cameraRoute(editRequest(id, cookie, summary, report.summary, 'https://other.example'), env)).status, 403);
+  assert.equal((await cameraRoute(editRequest(id, cookie, summary), env)).status, 200);
+  const saved = (await storage.get(`event:${id}`)).report;
+  assert.equal(saved.summary, summary); assert.equal(saved.previousSummary, report.summary); assert.match(saved.provenance, /edited for clarity/);
+  assert.equal(saved.reviewed, undefined); assert.equal(await storage.get('master'), undefined); assert.equal(calls(), 0);
+});
+test('invalid and stale report edits cannot overwrite the saved report', async () => {
+  const { env, storage } = setup(); const id = 'd'.repeat(64), cookie = await signIn(env);
+  await storage.put(`event:${id}`, { ...metadata, reportStatus: 'ready', report });
+  assert.equal((await cameraRoute(editRequest(id, cookie, 'Too short'), env)).status, 400);
+  assert.equal((await cameraRoute(editRequest(id, cookie, 'A person sits at a desk.', 'Outdated source'), env)).status, 409);
+  assert.equal((await storage.get(`event:${id}`)).report.summary, report.summary);
+});
+test('editing a deleted event cannot restore it or consume inference budget', async () => {
+  const { env, storage, calls } = setup(); const id = 'e'.repeat(64), cookie = await signIn(env);
+  await storage.put(`event:${id}`, { ...metadata, chunkCount: 0, reportStatus: 'ready', report });
+  await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env);
+  assert.equal((await cameraRoute(editRequest(id, cookie, 'A person sits at a desk.'), env)).status, 404);
+  assert.equal(await storage.get(`event:${id}`), undefined); assert.equal(calls(), 0);
 });
