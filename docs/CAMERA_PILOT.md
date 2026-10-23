@@ -1,6 +1,6 @@
 # Camera event pilot
 
-Status on October 23, 2026: production is active. Four original camera clips and four real Workers AI summaries are saved; three clips were collected directly through the read-only Gmail bridge. One pilot slot remains. The bridge is running on the setup Mac, polling every 60 seconds, and will stop at the five-event cap. This process is not a login service; sleeping or shutting down the Mac interrupts ingestion.
+Status on October 23, 2026: production is active. Five original camera clips and five real Workers AI summaries are saved; four clips were collected directly through the read-only Gmail bridge. The fifth arrived at 18:22:06 CDT and the bridge stopped at the five-event cap. The website also provides a master report over these five event summaries. This process is not a login service; sleeping or shutting down the Mac interrupts ingestion.
 
 ## Flow and limits
 
@@ -32,8 +32,8 @@ UI text is inserted using `textContent`, not untrusted HTML. Reports accept boun
 2. Configure the two production secrets on Worker `parcelsentinel` using Cloudflare Settings → Variables and Secrets, or `npx wrangler secret put CAMERA_VIEW_KEY` and `npx wrangler secret put CAMERA_INGEST_KEY` from an authenticated terminal. Do not reuse the Gmail/camera password. The setup Mac stores the viewer and ingestion keys in Keychain under `ParcelSentinel viewer` and `ParcelSentinel ingestion`, with the production origin as the account name.
 3. The account owner must review and accept the [Meta license and acceptable-use requirements linked by Cloudflare](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). That page documents the initial `prompt: "agree"` request. The user explicitly approved these terms and the account acceptance request succeeded on October 23. Do not repeat acceptance for another account without authorization.
 4. Set `CAMERA_INGEST_ENABLED` and `CAMERA_AI_ENABLED` to `"true"` in `wrangler.jsonc` and deploy. Keeping this in source prevents a future build from unexpectedly reverting dashboard flags. No credentials belong in that file.
-5. Run one received clip through the bridge and verify **both** original playback and a real generated report before enabling ongoing polling. This check is complete; four of five slots are now occupied, including three direct Gmail imports.
-6. Run the bridge on a Mac/Pi that stays awake. Cloudflare hosts the site and AI, but it does not pull Gmail on its own. Closing the process or sleeping the Mac stops new ingestion. The setup session has started a polling process; no auto-start service or scheduled task is installed.
+5. Run one received clip through the bridge and verify **both** original playback and a real generated report before enabling ongoing polling. This check is complete; all five slots are now occupied, including four direct Gmail imports.
+6. Run the bridge on a Mac/Pi that stays awake. Cloudflare hosts the site and AI, but it does not pull Gmail on its own. Closing the process or sleeping the Mac stops new ingestion. The setup polling process has exited after filling the cap; no auto-start service or scheduled task is installed.
 
 ## Local bridge setup
 
@@ -61,9 +61,19 @@ Once production is configured, omit `--dry-run` to upload a local file. For Gmai
 
 Defaults: `csce483gate@gmail.com`, America/Chicago camera timezone, and the existing ParcelSentinel production origin. On the setup Mac, `--use-keychain` reads the saved credentials without repeated prompts. The Gmail service is `ParcelSentinel Gmail bridge`, account `csce483gate@gmail.com`. Without that option, hidden prompts collect the credentials. An app password must be created by the account owner. Optional environment variables: `CAMERA_INGEST_KEY`, `CAMERA_GMAIL_APP_PASSWORD`. No Gmail credentials are needed by Cloudflare.
 
-The bridge's local dedup state lives in ignored `.camera-pilot/bridge.sqlite3`. Clearing it cannot bypass the server cap. A full pilot requires a deliberate storage/retention and budget decision before another batch; there is no public reset or deletion API. No automatic deletion has been scheduled.
+The bridge's local dedup state lives in ignored `.camera-pilot/bridge.sqlite3`. Clearing it cannot bypass the server cap. A full pilot requires a deliberate storage/retention and budget decision before another batch; there is no public reset API. Authenticated viewers can delete website clips as described below. No automatic deletion has been scheduled.
 
 Cloudflare branch builds use `wrangler preview`. The explicit `previews` block gives each branch its own Durable Object namespace, keeps ingestion/AI disabled, and does not supply production camera secrets. Do not add camera keys to shared Preview Base secrets. Production data must stay in the production namespace.
+
+## Delete clips and summarize the latest five
+
+Each camera card has **Delete clip**. A confirmation identifies the clip and explains that the website video chunks, sampled image, and event report are permanently removed. Any cached master report is cleared. Gmail attachments and Mac downloads are not touched. A digest-only tombstone prevents the same email attachment being re-uploaded; deleting media never resets the lifetime five-event processing budget. In-flight event inference cannot restore a deleted record.
+
+The **Master report** covers up to five latest retained clips by actual event time, in chronological order. Click **Generate master report** to synthesize the available individual AI summaries using the same Workers AI Llama model. With fewer than five clips it uses those available; missing event reports are explicitly marked. It does not re-watch video, establish identity across clips, or infer sensor/access state. Source links and a text download accompany the synthesis.
+
+A report is cached for the exact source set, including report status/text. Page refresh does not trigger inference. After a source changes or is deleted, the UI requests generation for the current set instead of showing outdated text. Concurrent clicks share the pending result. Failed calls are not retried for unchanged sources. Complete sentences are retained up to 150 words; repeated sentences, the model preamble, and incomplete trailing text are removed without another inference. The pilot allows at most ten master-report calls total, each capped at 350 output tokens, separately from the five per-clip calls. No paid upgrade is introduced. A report completing after its source was deleted is discarded.
+
+Deletion and master generation require a viewer session and a same-origin request. Bridge credentials cannot perform either action. No existing production clip is deleted as part of shipping these controls.
 
 ## API
 
@@ -75,18 +85,23 @@ Cloudflare branch builds use `wrangler preview`. The explicit `previews` block g
 | GET `/api/live/events` | Viewer cookie | Up to five event records/reports |
 | GET/HEAD `/api/live/events/:id/video` | Viewer cookie | Original MP4, supports one byte range |
 | GET/HEAD `/api/live/events/:id/frames` | Viewer cookie | JPEG contact sheet |
+| DELETE `/api/live/events/:id` | Same-origin + viewer cookie | Delete stored clip, frames, event, and cached master; preserve processing budget |
+| GET `/api/live/master` | Viewer cookie | Current source coverage and cached report; no inference |
+| POST `/api/live/master` | Same-origin + viewer cookie | Generate/cache a bounded synthesis of up to five event reports |
 | POST `/api/live/ingest` | Bridge bearer + enabled flag | Bounded multipart metadata/video/frames |
 
 Report states: `pending`, `ready`, `failed`, `not_configured`. An interrupted provider call may leave an event pending; inspect it manually rather than automatically retrying. A failed structured-output check does not substitute invented report text.
 
 ## Validation record
 
-- Eight automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation, and saved prose recovery without another AI call.
+- Fourteen automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation, saved prose recovery without another AI call, deletion authorization/cleanup/dedup, deletion during inference, master source selection/cache/concurrency, master failure/call limit, deletion during master generation, and repetition/truncation cleanup without new inference.
+- Production generated a real master report over all five retained event reports using one additional Workers AI call. Its repeated ending was normalized without repeating inference. Source coverage is explicitly five of five; the text download and source navigation were verified, and existing clips remain intact.
+- Local isolated SQLite integration verified deletion removes the record and cached master while preserving the lifetime budget. Browser checks verified master generation with an explicitly labeled mock, source links, deletion-dialog cancellation, and the empty state after an API deletion. Real production clips were not deleted.
 - Three bridge tests pass: sender/subject/timezone parsing, strictly read-only IMAP command use, and refusal to redirect credentials.
 - Real received 24.9-second MP4: six frames extracted successfully (0, 2.025, 3.925, 5.925, 7.925, 9.825 seconds); original stored/retrieved byte-for-byte through the local SQLite Durable Object. Byte-range response matched source bytes.
 - Cloudflare deployment dry-run and branch preview build pass. Production secrets, approved model terms, private sign-in, and actual model inference are verified. All four originals were retrieved byte-for-byte by digest; an authenticated range request returned the correct 1,024 bytes. Production browser playback reached ready state 4 and advanced through the 24.9-second clip. A downloaded text report matched the displayed event summary and evidence limitations.
 - The first inference returned prose instead of the requested JSON. Its saved summary was recovered without another inference call; its unreliable frame-by-frame claims were discarded. Later prompts request a short paragraph with a 200-token output ceiling (the first request used 600). Three Gmail imports returned ready reports with this prompt. These are real model outputs, still unreviewed and not a visual-accuracy benchmark.
-- Keychain credential retrieval and read-only Gmail ingestion succeeded. Polling is active for the one remaining slot; no post-setup alert has yet tested the next polling cycle. When the cap is reached the bridge exits, and additional clips are not uploaded. Existing reports remain available.
+- Keychain credential retrieval and read-only Gmail ingestion succeeded. The subsequent polling cycle collected the fifth event and exited at the cap. When the cap is reached the bridge exits, and additional clips are not uploaded. Existing reports remain available.
 
 Run `npm run test:camera`, `npm run test:bridge`, syntax checks, the existing demo smoke test (or supported browser-tool equivalent), and `npm exec wrangler deploy -- --dry-run`. Local Wrangler AI bindings can call the real service even in local mode; keep `CAMERA_AI_ENABLED=false` unless explicitly running a real inference test.
 
