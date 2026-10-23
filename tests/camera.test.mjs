@@ -98,3 +98,17 @@ test('invalid evidence is rejected before storage or inference', async () => {
   assert.equal(parseReport(JSON.stringify(report), metadata.frameSeconds).reviewed, false);
   assert.equal(LIMITS.events, 5);
 });
+test('prose summaries are bounded; recovery preserves the budget and makes no new AI call', async () => {
+  const { env, storage, calls } = setup();
+  const draft = '**Summary:**\nA person in a blue shirt is seated beside a desk.\n\n**Observations:**\n* Frame 5: unsupported claim';
+  await storage.put('count', 1);
+  await storage.put(`event:${'b'.repeat(64)}`, { ...metadata, id: 'b'.repeat(64), reportStatus: 'failed', reportDraft: draft });
+  const cookie = await signIn(env);
+  const response = await cameraRoute(new Request(base + '/api/live/events', { headers: { Cookie: cookie } }), env);
+  const event = (await response.json()).events[0];
+  assert.equal(event.reportStatus, 'ready'); assert.equal(event.report.format, 'summary_only'); assert.deepEqual(event.report.observations, []);
+  assert.ok(!event.report.summary.includes('unsupported')); assert.equal(event.reportDraft, undefined);
+  assert.equal(await storage.get('count'), 1); assert.equal(calls(), 0);
+  assert.throws(() => parseReport('x'.repeat(1100), metadata.frameSeconds));
+  assert.throws(() => parseReport('{broken JSON}', metadata.frameSeconds));
+});

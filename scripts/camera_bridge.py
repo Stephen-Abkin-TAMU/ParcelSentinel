@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -35,6 +36,15 @@ class PilotFull(Exception):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None  # Never forward a bridge credential to another destination.
+
+
+def keychain_secret(service, account):
+    if sys.platform != 'darwin':
+        raise ValueError('--use-keychain requires macOS')
+    result = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', service, '-a', account, '-w'], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f'The {service} credential is not available in Keychain.')
+    return result.stdout.rstrip('\n')
 
 
 def sample_video(video, rotation=0):
@@ -113,7 +123,7 @@ def parse_camera_email(raw, sender, timezone):
 
 
 def request_json(base, key, path, body=None, content_type=None):
-    headers = {'Authorization': f'Bearer {key}'}
+    headers = {'Authorization': f'Bearer {key}', 'User-Agent': 'ParcelSentinel/1.0'}
     if content_type:
         headers['Content-Type'] = content_type
     request = Request(base + '/api/live/' + path, data=body, headers=headers)
@@ -202,6 +212,7 @@ def main():
     parser.add_argument('--timezone', default='America/Chicago')
     parser.add_argument('--since', default=datetime.now(ZoneInfo('America/Chicago')).strftime('%d-%b-%Y'), help='Oldest email date, e.g. 23-Oct-2026')
     parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds while this process remains running; stop at cap')
+    parser.add_argument('--use-keychain', action='store_true', help='Read previously saved project credentials from macOS Keychain')
     parser.add_argument('--file', type=Path, help='Upload one local MP4 instead of reading Gmail')
     parser.add_argument('--timestamp', help='Timezone-qualified camera event time, required with --file')
     parser.add_argument('--camera', default='Front Door')
@@ -215,7 +226,7 @@ def main():
     if parsed.path not in ('', '/') or parsed.query or parsed.fragment or parsed.username or parsed.password:
         parser.error('Use the workspace origin without a path or embedded credentials')
     args.url = args.url.rstrip('/')
-    key = '' if args.dry_run else os.environ.get('CAMERA_INGEST_KEY') or getpass.getpass('Workspace ingestion key (hidden): ')
+    key = '' if args.dry_run else os.environ.get('CAMERA_INGEST_KEY') or (keychain_secret('ParcelSentinel ingestion', args.url) if args.use_keychain else getpass.getpass('Workspace ingestion key (hidden): '))
     if not args.dry_run:
         status = request_json(args.url, key, 'status')
         if not status['remaining']:
@@ -229,7 +240,7 @@ def main():
             raise ValueError('File exceeds 8 MiB')
         process({'camera': args.camera, 'timestamp': args.timestamp, 'detection': 'Person Detected'}, args.file.read_bytes(), args, key)
         return
-    password = os.environ.get('CAMERA_GMAIL_APP_PASSWORD') or getpass.getpass('Project Gmail app password (hidden; not saved): ')
+    password = os.environ.get('CAMERA_GMAIL_APP_PASSWORD') or (keychain_secret('ParcelSentinel Gmail bridge', args.email) if args.use_keychain else getpass.getpass('Project Gmail app password (hidden; not saved): '))
     state_dir = Path('.camera-pilot'); state_dir.mkdir(mode=0o700, exist_ok=True)
     with sqlite3.connect(state_dir / 'bridge.sqlite3') as state:
         state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
