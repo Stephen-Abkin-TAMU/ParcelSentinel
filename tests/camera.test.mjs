@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CameraEvents, cameraRoute, parseReport, validateMetadata, LIMITS } from '../src/camera.js';
+import { CameraEvents, cameraRoute, parseReport, normalizeMaster, validateMetadata, LIMITS } from '../src/camera.js';
 import worker from '../src/index.js';
 
 class MemoryStorage {
   map = new Map(); tail = Promise.resolve();
   async get(key) { return structuredClone(Array.isArray(key) ? new Map(key.map(k => [k, this.map.get(k)])) : this.map.get(key)); }
+  async delete(key) { for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k); }
   async put(key, value) { this.map.set(key, structuredClone(value)); }
   async list({ prefix, limit }) { return new Map([...this.map].filter(([k]) => k.startsWith(prefix)).slice(0, limit)); }
   transaction(fn) { const result = this.tail.then(() => fn(this)); this.tail = result.catch(() => {}); return result; }
@@ -111,4 +112,75 @@ test('prose summaries are bounded; recovery preserves the budget and makes no ne
   assert.equal(await storage.get('count'), 1); assert.equal(calls(), 0);
   assert.throws(() => parseReport('x'.repeat(1100), metadata.frameSeconds));
   assert.throws(() => parseReport('{broken JSON}', metadata.frameSeconds));
+});
+
+const mutate = (path, cookie, method = 'POST', origin = base) => new Request(base + '/api/live/' + path, { method, headers: { Cookie: cookie, Origin: origin } });
+const getPrivate = (path, cookie) => new Request(base + '/api/live/' + path, { headers: { Cookie: cookie } });
+test('deletion requires viewer + same origin, removes media and master, preserves dedup and budget', async () => {
+  const { env, storage, calls } = setup(); const cookie = await signIn(env);
+  const { id } = await (await cameraRoute(upload(env), env)).json();
+  await storage.put('master', { summary: 'Old aggregate report' });
+  assert.equal((await cameraRoute(mutate(`events/${id}`, '', 'DELETE'), env)).status, 401);
+  assert.equal((await cameraRoute(new Request(`${base}/api/live/events/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${env.CAMERA_INGEST_KEY}`, Origin: base } }), env)).status, 401);
+  assert.equal((await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE', 'https://other.example'), env)).status, 403);
+  assert.equal((await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env)).status, 204);
+  for (const key of [`event:${id}`, `frames:${id}`, `video:${id}:0`, `video:${id}:1`, `video:${id}:2`, 'master']) assert.equal(await storage.get(key), undefined);
+  assert.equal(await storage.get('count'), 1); assert.equal(await storage.get(`deleted:${id}`), true);
+  assert.equal((await cameraRoute(getPrivate(`events/${id}/video`, cookie), env)).status, 404);
+  assert.equal((await cameraRoute(getPrivate(`events/${id}/frames`, cookie), env)).status, 404);
+  assert.equal((await (await cameraRoute(upload(env), env)).json()).deleted, true); assert.equal(calls(), 1);
+  const status = await (await cameraRoute(getPrivate('status', cookie), env)).json(); assert.equal(status.stored, 0); assert.equal(status.remaining, 4);
+  assert.equal((await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env)).status, 204);
+});
+test('deletion during event inference cannot resurrect the event', async () => {
+  let release, started; const begun = new Promise(r => { started = r; });
+  const { env, storage } = setup({ AI: { async run() { started(); await new Promise(r => { release = r; }); return { response: JSON.stringify(report) }; } } });
+  const pending = cameraRoute(upload(env), env); await begun;
+  const [event] = [...(await storage.list({ prefix: 'event:' })).values()]; const cookie = await signIn(env);
+  await cameraRoute(mutate(`events/${event.id}`, cookie, 'DELETE'), env);
+  release(); await pending;
+  assert.equal(await storage.get(`event:${event.id}`), undefined); assert.equal(await storage.get(`frames:${event.id}`), undefined);
+});
+test('master summarizes latest five chronologically, authenticates, caches, and limits concurrent inference', async () => {
+  let modelCalls = 0;
+  const { env, storage } = setup({ AI: { async run(model, input) { modelCalls++; assert.equal(input.max_tokens, 350); assert.ok(!input.image); return { response: 'Across the available reports, people are described near a desk. The clips do not establish a continuous interaction.' }; } } });
+  for (let n = 0; n < 6; n++) await storage.put(`event:${String(n).repeat(64)}`, { ...metadata, id: String(n).repeat(64), timestamp: `2026-10-23T${10+n}:00:00Z`, reportStatus: n === 5 ? 'failed' : 'ready', report });
+  const cookie = await signIn(env);
+  assert.equal((await cameraRoute(mutate('master', '', 'POST'), env)).status, 401);
+  assert.equal((await cameraRoute(mutate('master', cookie, 'POST', 'https://other.example'), env)).status, 403);
+  assert.equal((await cameraRoute(getPrivate('master', ''), env)).status, 401);
+  const before = await (await cameraRoute(getPrivate('master', cookie), env)).json();
+  assert.equal(before.sources.length, 5); assert.equal(before.sources[0].timestamp, '2026-10-23T11:00:00Z'); assert.equal(before.sources.at(-1).summary, ''); assert.equal(modelCalls, 0);
+  await Promise.all([cameraRoute(mutate('master', cookie), env), cameraRoute(mutate('master', cookie), env)]);
+  const data = await (await cameraRoute(getPrivate('master', cookie), env)).json(); assert.equal(data.status, 'ready'); assert.equal(modelCalls, 1);
+  await cameraRoute(mutate('master', cookie), env); assert.equal(modelCalls, 1);
+  assert.equal(await storage.get('master-count'), 1);
+});
+test('master failure is not retried and the lifetime master budget cannot be exceeded', async () => {
+  let calls = 0; const { env, storage } = setup({ AI: { async run() { calls++; throw new Error('secret-provider-error'); } } });
+  const cookie = await signIn(env);
+  await storage.put('event:a', { ...metadata, id: 'a'.repeat(64), reportStatus: 'ready', report });
+  const data = await (await cameraRoute(mutate('master', cookie), env)).json(); assert.equal(data.status, 'failed'); assert.ok(!JSON.stringify(data).includes('secret-provider-error'));
+  await cameraRoute(mutate('master', cookie), env); assert.equal(calls, 1);
+  await storage.delete('master'); await storage.put('master-count', LIMITS.masterCalls);
+  assert.equal((await cameraRoute(mutate('master', cookie), env)).status, 429); assert.equal(calls, 1);
+});
+test('deleting a source while master inference runs discards its output', async () => {
+  let release, started; const begun = new Promise(r => { started = r; });
+  const { env, storage } = setup({ AI: { async run() { started(); await new Promise(r => { release = r; }); return { response: 'A summary containing a source that has since been deleted.' }; } } });
+  const id = 'a'.repeat(64); await storage.put(`event:${id}`, { ...metadata, id, chunkCount: 0, reportStatus: 'ready', report });
+  const cookie = await signIn(env); const pending = cameraRoute(mutate('master', cookie), env); await begun;
+  await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env); release();
+  assert.equal((await pending).status, 409); assert.equal(await storage.get('master'), undefined);
+  const data = await (await cameraRoute(getPrivate('master', cookie), env)).json(); assert.equal(data.status, 'empty'); assert.equal(data.summary, undefined);
+});
+
+test('master formatting removes repeated sentences and truncated tails without new model calls', async () => {
+  const raw = 'Here is a concise paragraph summarizing the provided summaries: People appear near a desk. The clips do not establish a continuous interaction. The clips do not establish a continuous interaction. The clips do not establish a';
+  assert.equal(normalizeMaster(raw), 'People appear near a desk. The clips do not establish a continuous interaction.');
+  assert.throws(() => normalizeMaster('An incomplete response without punctuation'));
+  const { env, storage, calls } = setup(); const cookie = await signIn(env);
+  await storage.put('master', { status: 'ready', summary: raw, fingerprint: await env.CAMERA_EVENTS.get().fingerprint([]) });
+  const data = await (await cameraRoute(getPrivate('master', cookie), env)).json();
+  assert.equal(data.summary, normalizeMaster(raw)); assert.equal(calls(), 0);
 });

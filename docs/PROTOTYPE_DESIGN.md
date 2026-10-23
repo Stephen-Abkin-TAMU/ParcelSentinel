@@ -1,6 +1,6 @@
 # ParcelSentinel prototype design and engineering handoff
 
-Last updated: October 23, 2026. The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); the sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
+Last updated: October 23, 2026. The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); The camera workspace now includes confirmed per-clip deletion and a cached, source-linked master report over the latest five retained event summaries; see that guide for auth, budgets, and deletion races. The sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
 
 ## What this milestone demonstrates
 
