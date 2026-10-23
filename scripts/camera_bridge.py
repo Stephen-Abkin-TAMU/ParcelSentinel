@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Bounded, read-only Gmail → ParcelSentinel camera bridge. No mailbox writes."""
+import argparse
+import email
+import getpass
+import hashlib
+import imaplib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import time
+from datetime import datetime
+from email import policy
+from email.utils import parseaddr
+from urllib.error import HTTPError
+from urllib.parse import urlparse
+from urllib.request import Request, HTTPRedirectHandler, build_opener
+from zoneinfo import ZoneInfo
+
+VIDEO_LIMIT = 8 * 1024 * 1024
+RAW_LIMIT = 12 * 1024 * 1024
+IMAGE_LIMIT = 1024 * 1024
+PILOT_LIMIT = 5
+SUBJECT = re.compile(r'^Person Detected from (.{1,80}) at (\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})$')
+
+
+class PilotFull(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # Never forward a bridge credential to another destination.
+
+
+def sample_video(video, rotation=0):
+    """Decode once; label actual frame times, with <=6 frames, all <=10 seconds."""
+    import av
+    from PIL import Image, ImageDraw
+    if not 12 <= len(video) <= VIDEO_LIMIT or video[4:8] != b'ftyp':
+        raise ValueError('Expected an MP4 of at most 8 MiB')
+    with av.open(io.BytesIO(video)) as container:
+        if not container.streams.video:
+            raise ValueError('No video stream found')
+        stream = container.streams.video[0]
+        if stream.width * stream.height > 4096 * 2160:
+            raise ValueError('Pilot decoding is limited to 4K frames')
+        stream.codec_context.thread_count = 2
+        duration = float(stream.duration * stream.time_base) if stream.duration is not None else (container.duration or 0) / av.time_base
+        if not 0 < duration <= 300:
+            raise ValueError('Video must be between 0 and 300 seconds')
+        # Stay just inside the interval so a frame past 10s is never substituted.
+        end = min(9.8, max(0, duration - 0.2))
+        targets = [end * i / 5 for i in range(6)]
+        samples, stamps, target_index = [], [], 0
+        origin = float((stream.start_time or 0) * stream.time_base)
+        for decoded_count, frame in enumerate(container.decode(stream)):
+            if decoded_count >= 1200:
+                break
+            if frame.time is None:
+                continue
+            stamp = float(frame.time) - origin
+            if stamp > min(10, duration) or len(samples) >= 6:
+                break
+            if stamp < 0 or stamp + 0.0001 < targets[target_index]:
+                continue
+            rounded = round(stamp, 3)
+            if stamps and rounded <= stamps[-1]:
+                continue
+            image = frame.to_image().convert('RGB')
+            if rotation:
+                image = image.rotate(-rotation, expand=True)
+            image.thumbnail((480, 300))
+            samples.append(image)
+            stamps.append(rounded)
+            target_index += 1
+        if not samples:
+            raise ValueError('No usable frames found in the first 10 seconds')
+        sheet = Image.new('RGB', (480 * 3, 332 * ((len(samples) + 2) // 3)), '#152a24')
+        draw = ImageDraw.Draw(sheet)
+        for index, (image, stamp) in enumerate(zip(samples, stamps)):
+            x, y = index % 3 * 480, index // 3 * 332
+            sheet.paste(image, (x + (480 - image.width) // 2, y + (300 - image.height) // 2))
+            draw.text((x + 12, y + 309), f'Frame {index + 1} | {stamp:g}s', fill='white')
+        output = io.BytesIO()
+        sheet.save(output, 'JPEG', quality=85)
+        if output.tell() > IMAGE_LIMIT:
+            raise ValueError('Contact sheet exceeds 1 MiB')
+        return round(duration, 3), stamps, output.getvalue()
+
+
+def parse_camera_email(raw, sender, timezone):
+    if len(raw) > RAW_LIMIT:
+        raise ValueError('Email exceeds size limit')
+    message = email.message_from_bytes(raw, policy=policy.default)
+    if parseaddr(str(message.get('From', '')))[1].lower() != sender.lower():
+        raise ValueError('Unexpected sender')
+    match = SUBJECT.fullmatch(str(message.get('Subject', '')))
+    if not match:
+        raise ValueError('Not a camera Person Detected alert')
+    timestamp = datetime.strptime(match[2], '%Y/%m/%d %H:%M:%S').replace(tzinfo=ZoneInfo(timezone)).isoformat()
+    candidates = [part for part in message.iter_attachments() if str(part.get_filename() or '').lower().endswith('.mp4')]
+    if len(candidates) != 1:
+        raise ValueError('Expected exactly one MP4 attachment')
+    video = candidates[0].get_payload(decode=True)
+    if not video or len(video) > VIDEO_LIMIT:
+        raise ValueError('Attachment is missing or exceeds 8 MiB')
+    return {'camera': match[1], 'timestamp': timestamp, 'detection': 'Person Detected'}, video
+
+
+def request_json(base, key, path, body=None, content_type=None):
+    headers = {'Authorization': f'Bearer {key}'}
+    if content_type:
+        headers['Content-Type'] = content_type
+    request = Request(base + '/api/live/' + path, data=body, headers=headers)
+    try:
+        with build_opener(NoRedirect).open(request, timeout=180) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if error.code == 429:
+            raise PilotFull('The five-event server cap has been reached.') from None
+        # Never print raw provider responses, which could include credentials.
+        raise RuntimeError(f'Workspace returned HTTP {error.code}; check its configuration.') from None
+
+
+def multipart(metadata, video, frames):
+    boundary = 'ParcelSentinel' + os.urandom(16).hex()
+    parts = []
+    for name, filename, kind, content in [('metadata', None, 'application/json', json.dumps(metadata).encode()), ('video', 'event.mp4', 'video/mp4', video), ('frames', 'frames.jpg', 'image/jpeg', frames)]:
+        disposition = f'Content-Disposition: form-data; name="{name}"' + (f'; filename="{filename}"' if filename else '')
+        parts.append(f'--{boundary}\r\n{disposition}\r\nContent-Type: {kind}\r\n\r\n'.encode() + content + b'\r\n')
+    return b''.join(parts) + f'--{boundary}--\r\n'.encode(), f'multipart/form-data; boundary={boundary}'
+
+
+def process(metadata, video, args, key):
+    duration, times, frames = sample_video(video, args.rotation)
+    metadata.update(durationSeconds=duration, frameSeconds=times, rotationDegrees=args.rotation)
+    if args.dry_run:
+        output = Path(args.output)
+        output.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (output / 'frames.jpg').write_bytes(frames)
+        (output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
+        print(f'Prepared {len(times)} frames from a {duration:g}s original. No upload or AI call made. Files: {output.resolve()}')
+        return {'id': hashlib.sha256(video).hexdigest(), 'reportStatus': 'dry_run'}
+    body, content_type = multipart(metadata, video, frames)
+    result = request_json(args.url, key, 'ingest', body, content_type)
+    print(f'Event {result["id"][:12]}: ' + ('already saved' if result.get('duplicate') else result.get('reportStatus', 'saved')))
+    return result
+
+
+def poll_inbox(args, password, key, state):
+    # readonly=True issues EXAMINE. BODY.PEEK preserves the Seen flag.
+    with imaplib.IMAP4_SSL('imap.gmail.com', timeout=60) as inbox:
+        inbox.login(args.email, password)
+        status, _ = inbox.select('INBOX', readonly=True)
+        if status != 'OK':
+            raise RuntimeError('Could not examine inbox')
+        status, data = inbox.uid('search', None, 'FROM', f'"{args.email}"', 'SUBJECT', '"Person Detected"', 'SINCE', args.since)
+        if status != 'OK':
+            raise RuntimeError('Could not search camera alerts')
+        # A bounded newest-first scan; this is a pilot, not an archive import.
+        for uid in reversed(data[0].split()[-50:]):
+            if state.execute('SELECT COUNT(*) FROM processed WHERE accepted=1').fetchone()[0] >= PILOT_LIMIT:
+                raise PilotFull('Local five-event cap reached.')
+            if not args.dry_run and request_json(args.url, key, 'status')['remaining'] <= 0:
+                raise PilotFull('Server five-event cap reached.')
+            status, size_data = inbox.uid('fetch', uid, '(RFC822.SIZE)')
+            size_text = b' '.join(item for item in size_data if isinstance(item, bytes))
+            match = re.search(rb'RFC822.SIZE (\d+)', size_text)
+            if status != 'OK' or not match or int(match[1]) > RAW_LIMIT:
+                continue
+            status, content = inbox.uid('fetch', uid, '(BODY.PEEK[])')
+            raw = next((item[1] for item in content if isinstance(item, tuple)), None)
+            if status != 'OK' or not raw:
+                continue
+            fingerprint = hashlib.sha256(raw).hexdigest()
+            if state.execute('SELECT 1 FROM processed WHERE fingerprint=?', (fingerprint,)).fetchone():
+                continue
+            try:
+                metadata, video = parse_camera_email(raw, args.email, args.timezone)
+                result = process(metadata, video, args, key)
+            except ValueError:
+                state.execute('INSERT OR IGNORE INTO processed VALUES (?,0)', (fingerprint,)); state.commit()
+                print('Skipped a message that did not meet the camera attachment requirements.')
+                continue
+            if not args.dry_run:
+                state.execute('INSERT OR IGNORE INTO processed VALUES (?,1)', (fingerprint,)); state.commit()
+            if args.dry_run or (not result.get('duplicate') and result.get('reportStatus') != 'ready'):
+                print('Stopped after this event; verify report configuration before consuming more pilot slots.')
+                return False
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--url', default='https://parcelsentinel.stephen122204.workers.dev')
+    parser.add_argument('--email', default='csce483gate@gmail.com')
+    parser.add_argument('--timezone', default='America/Chicago')
+    parser.add_argument('--since', default=datetime.now(ZoneInfo('America/Chicago')).strftime('%d-%b-%Y'), help='Oldest email date, e.g. 23-Oct-2026')
+    parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds while this process remains running; stop at cap')
+    parser.add_argument('--file', type=Path, help='Upload one local MP4 instead of reading Gmail')
+    parser.add_argument('--timestamp', help='Timezone-qualified camera event time, required with --file')
+    parser.add_argument('--camera', default='Front Door')
+    parser.add_argument('--rotation', type=int, choices=(0, 90, 180, 270), default=0, help='Clockwise rotation for sampled frames only')
+    parser.add_argument('--dry-run', action='store_true', help='Prepare one local contact sheet without uploading or calling AI')
+    parser.add_argument('--output', default='.camera-pilot/preview')
+    args = parser.parse_args()
+    parsed = urlparse(args.url)
+    if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1')):
+        parser.error('Use HTTPS, except for a localhost test')
+    if parsed.path not in ('', '/') or parsed.query or parsed.fragment or parsed.username or parsed.password:
+        parser.error('Use the workspace origin without a path or embedded credentials')
+    args.url = args.url.rstrip('/')
+    key = '' if args.dry_run else os.environ.get('CAMERA_INGEST_KEY') or getpass.getpass('Workspace ingestion key (hidden): ')
+    if not args.dry_run:
+        status = request_json(args.url, key, 'status')
+        if not status['remaining']:
+            raise PilotFull('The server pilot is full.')
+        if not status['ingestionEnabled'] or not status['aiEnabled']:
+            raise RuntimeError('Enable ingestion and AI before starting the report pilot.')
+    if args.file:
+        if not args.timestamp or not datetime.fromisoformat(args.timestamp).tzinfo:
+            parser.error('--file requires --timestamp with a timezone')
+        if args.file.stat().st_size > VIDEO_LIMIT:
+            raise ValueError('File exceeds 8 MiB')
+        process({'camera': args.camera, 'timestamp': args.timestamp, 'detection': 'Person Detected'}, args.file.read_bytes(), args, key)
+        return
+    password = os.environ.get('CAMERA_GMAIL_APP_PASSWORD') or getpass.getpass('Project Gmail app password (hidden; not saved): ')
+    state_dir = Path('.camera-pilot'); state_dir.mkdir(mode=0o700, exist_ok=True)
+    with sqlite3.connect(state_dir / 'bridge.sqlite3') as state:
+        state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
+        while True:
+            if not poll_inbox(args, password.replace(' ', ''), key, state) or not args.watch:
+                break
+            time.sleep(60)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except PilotFull as error:
+        print(error)
+    except KeyboardInterrupt:
+        print('\nBridge stopped.')
+    except (RuntimeError, ValueError) as error:
+        print(str(error), file=sys.stderr); sys.exit(1)
+    except Exception:
+        print('Bridge stopped after a connection or decoding error. Check network access, the app password, and the input clip. No mailbox changes were made.', file=sys.stderr); sys.exit(1)
