@@ -12,6 +12,16 @@
     "CAMERA_INGEST_ENABLED": "false",
     "CAMERA_AI_ENABLED": "false"
   },
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "CAMERA_EVENTS", "class_name": "CameraEvents" }]
+    },
+    "ai": { "binding": "AI" },
+    "vars": {
+      "CAMERA_INGEST_ENABLED": "false",
+      "CAMERA_AI_ENABLED": "false"
+    }
+  },
   "assets": {
     "directory": "./public/",
     "binding": "ASSETS",

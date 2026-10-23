@@ -63,6 +63,8 @@ Defaults: `csce483gate@gmail.com`, America/Chicago camera timezone, and the exis
 
 The bridge's local dedup state lives in ignored `.camera-pilot/bridge.sqlite3`. Clearing it cannot bypass the server cap. A full pilot requires a deliberate storage/retention and budget decision before another batch; there is no public reset or deletion API. No automatic deletion has been scheduled.
 
+Cloudflare branch builds use `wrangler preview`. The explicit `previews` block gives each branch its own Durable Object namespace, keeps ingestion/AI disabled, and does not supply production camera secrets. Do not add camera keys to shared Preview Base secrets. Production data must stay in the production namespace.
+
 ## API
 
 | Route | Authorization | Behavior |
