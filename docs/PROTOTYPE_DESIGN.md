@@ -15,7 +15,7 @@ Sign in (user1 / example)
        └─ Master report: chronology + cross-event reasoning + evidence links
 ```
 
-There is no live model, camera, device connection, notification system, database, or real authentication service. All records and reports are authored examples. The only existing API is the preserved `/api/secret-check` infrastructure check.
+Within this fictional demo there is no live model, camera, device connection, notification system, database, or real authentication service. All records and reports are authored examples. The demo uses only the preserved `/api/secret-check` infrastructure check.
 
 ## Decisions and their reasons
 
