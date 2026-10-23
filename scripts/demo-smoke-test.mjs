@@ -3,16 +3,15 @@ import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import worker from '../src/index.js';
 
 const root = process.cwd();
 const output = resolve(root, '.wrangler/demo-qa', `run-${Date.now()}`);
 await mkdir(output, { recursive: true });
-const candidates = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean);
+const candidates = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean);
 let chromePath;
 for (const candidate of candidates) { try { await access(candidate); chromePath = candidate; break; } catch {} }
 if (!chromePath) throw new Error('Chrome or Edge is required for this local QA run.');
-const workerSource = await readFile(resolve(root, 'src/index.js'), 'utf8');
-const worker = (await import(`data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`)).default;
 for (const configured of [false, true]) {
   const response = await worker.fetch(new Request('http://local/api/secret-check'), configured ? { TEST_SECRET: 'fictional-test-value' } : {});
   const result = await response.json();

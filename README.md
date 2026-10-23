@@ -6,6 +6,14 @@ A resident dashboard prototype demonstrating package status, individual video-ev
 
 Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.stephen122204.workers.dev/)
 
+## Camera event pilot
+
+Open [Camera workspace](https://parcelsentinel.stephen122204.workers.dev/live/) for four saved real clips and their generated summaries. This has separate authentication; the public demo login cannot access camera data.
+
+The pilot accepts **five unique events total**, keeps each full MP4 (up to 8 MiB), and analyzes up to six frames from the first ten seconds. A local read-only Gmail bridge delivers attachments while it is running. Reports are visual interpretations, not lock/access decisions.
+
+See [camera setup and validation](docs/CAMERA_PILOT.md). Production ingestion and AI are active, with one of five pilot slots remaining. The bridge is running on the setup Mac and requires it to remain awake; restart instructions are in the guide. Local development and branch previews keep ingestion and AI disabled. No paid plan is required for the bounded pilot.
+
 ## Run locally
 
 Requires a current Node.js installation.
@@ -25,7 +33,7 @@ Open the local URL printed by Wrangler (usually `http://localhost:8787`). Sign i
 4. Open **Master report** to follow delivery → passerby → denied access → authorized pickup. Evidence links open the corresponding event report.
 5. Use **Video library** to search or filter the four events. Reports can be downloaded as text, and the master report can be printed.
 
-All activity is fictional sample data dated October 12, 2026. Clips are illustrated simulations, not real footage. Reports are handwritten examples; no VLM, camera, notification service, or hardware is connected. The hardcoded browser login is only a demo gate; sample files are public. The demo session lasts until sign-out or closing the tab.
+All activity in the original demo at `/` is fictional sample data dated October 12, 2026. Clips are illustrated simulations, not real footage. Reports are handwritten examples; no VLM, camera, notification service, or hardware is connected. The hardcoded browser login is only a demo gate; sample files are public. The demo session lasts until sign-out or closing the tab.
 
 ## Files and integration boundaries
 
@@ -38,7 +46,7 @@ All activity is fictional sample data dated October 12, 2026. Clips are illustra
 - `docs/PROTOTYPE_DESIGN.md`: implementation decisions, data contract, visual direction, limitations, and future integration roadmap.
 - `AGENTS.md`: quick contributor/agent instructions and verification commands.
 
-No frontend build is needed. Real media, authentication, model inference, device records, and notifications can be integrated later. Physical lock authority must remain local and deterministic.
+No frontend build is needed. The separate camera pilot adds bounded private media, server-side authentication, and model inference. Device records and outgoing report notifications remain unconnected. Physical lock authority must remain local and deterministic.
 
 ## Future environment variables and secrets
 

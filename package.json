@@ -2,10 +2,13 @@
   "name": "parcelsentinel",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var CAMERA_AI_ENABLED:false --var CAMERA_INGEST_ENABLED:false",
     "deploy": "wrangler deploy",
-    "test:demo": "node scripts/demo-smoke-test.mjs"
+    "test:demo": "node scripts/demo-smoke-test.mjs",
+    "test:camera": "node --test tests/camera.test.mjs",
+    "test:bridge": "python3 -m unittest discover -s tests -p 'test_*.py'"
   },
   "devDependencies": {
     "wrangler": "^4.47.0"

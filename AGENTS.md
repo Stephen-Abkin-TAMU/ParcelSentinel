@@ -4,7 +4,7 @@ Read `PROJECT_CONTEXT.md` first, especially its **Current agreed milestone**. It
 
 ## Current scope
 
-This is a professor-facing capstone prototype using fictional sample data, a browser-only demo login (`user1` / `example`), illustrated mock clips, individual reports, and a master report. No model, real video storage, hardware connection, notifications, or production authentication is implemented. Do not imply these integrations are live.
+The professor demo at `/` retains fictional sample data and its intentionally public browser login. A separate protected camera pilot at `/live/` accepts up to five real Reolink events and prepares sampled-frame AI reports. Read `docs/CAMERA_PILOT.md` for activation and validation status; implemented code does not mean production ingestion or AI is enabled. Never put private video behind only the demo login.
 
 ## Development boundaries
 
@@ -18,4 +18,6 @@ This is a professor-facing capstone prototype using fictional sample data, a bro
 
 ## Verification
 
-Run syntax checks, `npm run test:demo`, and `npm exec wrangler deploy -- --dry-run` for material frontend changes. The browser smoke check uses local Chrome/Edge; `CHROME_PATH` can point to another Chrome-compatible executable. It writes only ignored QA artifacts under `.wrangler`. See the handoff for details. Publishing/pushing remains governed by the user's current instructions, not by this guide.
+Run `npm run test:camera`, `npm run test:bridge`, syntax checks, `npm run test:demo`, and `npm exec wrangler deploy -- --dry-run` for material frontend changes. The browser smoke check uses local Chrome/Edge; `CHROME_PATH` can point to another Chrome-compatible executable. It writes only ignored QA artifacts under `.wrangler`. See the handoff for details. Publishing/pushing remains governed by the user's current instructions, not by this guide.
+
+For computer-use agents restricted to their supported browser tool, perform equivalent demo/browser checks through that tool and record the substitution instead of running the CDP harness. Camera test fixtures and mocks must never be represented as real model results.
