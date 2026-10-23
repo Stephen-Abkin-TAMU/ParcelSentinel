@@ -46,7 +46,7 @@ async function refresh(quiet = false) {
   try {
     const [status, data] = await Promise.all([api('status'), api('events')]);
     loggedIn(true);
-    $('#budget').textContent = `${status.accepted} of ${status.limit} pilot events saved · ${status.remaining} slots remaining · Ingestion ${status.ingestionEnabled ? 'enabled' : 'paused'} · AI ${status.aiEnabled ? 'enabled' : 'paused'}`;
+    $('#budget').textContent = `${status.accepted} of ${status.limit} pilot events saved · ${status.remaining} ${status.remaining === 1 ? 'slot' : 'slots'} remaining · Ingestion ${status.ingestionEnabled ? 'enabled' : 'paused'} · AI ${status.aiEnabled ? 'enabled' : 'paused'}`;
     // Avoid resetting a playing video on automatic refresh.
     const playing = [...document.querySelectorAll('video')].some(v => !v.paused);
     const version = JSON.stringify(data.events);

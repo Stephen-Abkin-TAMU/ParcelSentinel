@@ -8,11 +8,11 @@ Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.steph
 
 ## Camera event pilot
 
-Open [Camera workspace](https://parcelsentinel.stephen122204.workers.dev/live/) for real clips and individual reports after activation. This has separate authentication; the public demo login cannot access camera data.
+Open [Camera workspace](https://parcelsentinel.stephen122204.workers.dev/live/) for four saved real clips and their generated summaries. This has separate authentication; the public demo login cannot access camera data.
 
 The pilot accepts **five unique events total**, keeps each full MP4 (up to 8 MiB), and analyzes up to six frames from the first ten seconds. A local read-only Gmail bridge delivers attachments while it is running. Reports are visual interpretations, not lock/access decisions.
 
-See [camera setup and validation](docs/CAMERA_PILOT.md). Ingestion and AI are disabled by default until Worker secrets and model license acceptance are configured. No paid plan is required for the bounded pilot.
+See [camera setup and validation](docs/CAMERA_PILOT.md). Production ingestion and AI are active, with one of five pilot slots remaining. The bridge is running on the setup Mac and requires it to remain awake; restart instructions are in the guide. Local development and branch previews keep ingestion and AI disabled. No paid plan is required for the bounded pilot.
 
 ## Run locally
 

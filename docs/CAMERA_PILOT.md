@@ -1,6 +1,6 @@
 # Camera event pilot
 
-Status on October 23, 2026: implemented and locally tested. Production activation and a real Workers AI response are not yet verified. Do not confuse mock model tests with an actual AI report.
+Status on October 23, 2026: production is active. Four original camera clips and four real Workers AI summaries are saved; three clips were collected directly through the read-only Gmail bridge. One pilot slot remains. The bridge is running on the setup Mac, polling every 60 seconds, and will stop at the five-event cap. This process is not a login service; sleeping or shutting down the Mac interrupts ingestion.
 
 ## Flow and limits
 
@@ -8,7 +8,7 @@ Reolink → project Gmail → read-only Python bridge on a Mac/Pi → authentica
 
 - Five unique attachments **total**, not five per day. There is no automatic reset or retry. Duplicate MP4 bytes are deduplicated by SHA-256 even if the email timestamp changes.
 - Original clip ≤8 MiB and ≤300 seconds; decoding is limited to 4K frames and 1,200 decoded frames per clip. Keep the original, including footage beyond the analysis window.
-- Analyze at most six frames from the first 10 seconds. Contact sheet ≤1 MiB. One model invocation/event, ≤600 output tokens. Failed or unconfigured reports consume their slot.
+- Analyze at most six frames from the first 10 seconds. Contact sheet ≤1 MiB. One model invocation/event, ≤200 output tokens. Failed or unconfigured reports consume their slot.
 - At most 40 MiB of original video plus 5 MiB of sampled images. Media is stored in 256 KiB chunks, below SQLite Durable Object key/value limits. This is small pilot storage, not a general video archive.
 - Llama 3.2 11B Vision on Cloudflare Workers AI is the pilot model. Use the existing free allocation; do not enable paid usage. The event cap is the app's hard call limit, not a dollar-denominated Cloudflare account spending cap.
 - The bridge polls every 60 seconds with `--watch`; default is one inbox scan. It checks the newest 50 matching messages since the chosen date and stops when the server/local five-event cap is reached. It does not change the camera's alert frequency.
@@ -22,18 +22,18 @@ The old `user1` / `example` login protects only fictional demo navigation. Real 
 
 Use distinct random `CAMERA_VIEW_KEY` and `CAMERA_INGEST_KEY` secrets (at least 32 characters). Sign-in issues an eight-hour HMAC-signed HttpOnly, SameSite=Strict, Secure cookie in production. Keys are never stored in browser JavaScript/localStorage. Rotate the viewer secret to invalidate existing sessions. The bridge key permits only ingest and budget/status checks, not reading clips. This is a shared-key pilot, not individual accounts or a complete audit system.
 
-Gmail access uses `select(..., readonly=True)` (IMAP EXAMINE), search, and `BODY.PEEK[]`. No STORE, marking read, label, delete, draft, send, or other mailbox mutation exists in the bridge. It uses an app password entered into a hidden prompt or supplied as a process environment variable, never a committed file. Google app passwords grant broader mailbox capability than this code uses; consider OAuth read-only scopes for production. Exact sender/subject matching reduces accidental intake but is not cryptographic camera provenance.
+Gmail access uses `select(..., readonly=True)` (IMAP EXAMINE), search, and `BODY.PEEK[]`. No STORE, marking read, label, delete, draft, send, or other mailbox mutation exists in the bridge. It reads the project app password from macOS Keychain with `--use-keychain`, or accepts a hidden prompt/environment variable on another host. No credential belongs in a committed file. Google app passwords grant broader mailbox capability than this code uses; consider OAuth read-only scopes for production. Exact sender/subject matching reduces accidental intake but is not cryptographic camera provenance.
 
-UI text is inserted using `textContent`, not untrusted HTML. Reports are schema-checked and restricted to sampled timestamps. Camera labels are facts supplied by the detector; generated descriptions are explicitly unreviewed AI interpretation. Package sensors, lock state, identity, intent, and access authorization are unavailable. There is no physical lock-control route.
+UI text is inserted using `textContent`, not untrusted HTML. Reports accept bounded prose summaries or validated JSON. Prose does not create timestamped observations. Any structured observations must refer to sampled timestamps. Format validation does not verify visual accuracy; scene details can still be wrong. Camera labels are facts supplied by the detector; generated descriptions are explicitly unreviewed AI interpretation. Package sensors, lock state, identity, intent, and access authorization are unavailable. There is no physical lock-control route.
 
-## Activate after review
+## Production setup and restart
 
-1. Deploy the reviewed code through the existing GitHub `main` → Cloudflare build. The initial version safely leaves both activation switches false.
-2. Configure the two production secrets on Worker `parcelsentinel` using Cloudflare Settings → Variables and Secrets, or `npx wrangler secret put CAMERA_VIEW_KEY` and `npx wrangler secret put CAMERA_INGEST_KEY` from an authenticated terminal. Do not reuse the Gmail/camera password. Keep the viewer key in a password manager.
-3. The account owner must review and accept the [Meta license and acceptable-use requirements linked by Cloudflare](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). That page documents the initial `prompt: "agree"` request. Do not send it automatically or treat deployment as acceptance.
+1. Deploy the reviewed code through the existing GitHub `main` → Cloudflare build. Production activation switches are true after the approved setup. Branch previews and `npm run dev` keep both switches false.
+2. Configure the two production secrets on Worker `parcelsentinel` using Cloudflare Settings → Variables and Secrets, or `npx wrangler secret put CAMERA_VIEW_KEY` and `npx wrangler secret put CAMERA_INGEST_KEY` from an authenticated terminal. Do not reuse the Gmail/camera password. The setup Mac stores the viewer and ingestion keys in Keychain under `ParcelSentinel viewer` and `ParcelSentinel ingestion`, with the production origin as the account name.
+3. The account owner must review and accept the [Meta license and acceptable-use requirements linked by Cloudflare](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). That page documents the initial `prompt: "agree"` request. The user explicitly approved these terms and the account acceptance request succeeded on October 23. Do not repeat acceptance for another account without authorization.
 4. Set `CAMERA_INGEST_ENABLED` and `CAMERA_AI_ENABLED` to `"true"` in `wrangler.jsonc` and deploy. Keeping this in source prevents a future build from unexpectedly reverting dashboard flags. No credentials belong in that file.
-5. Run one received clip through the bridge and verify **both** original playback and a real generated report before enabling ongoing polling. The pilot will then have four slots left.
-6. Run the bridge on a Mac/Pi that stays awake. Cloudflare hosts the site and AI, but it does not pull Gmail on its own. Closing the process or sleeping the Mac stops new ingestion. No background service or scheduled task is installed by this change.
+5. Run one received clip through the bridge and verify **both** original playback and a real generated report before enabling ongoing polling. This check is complete; four of five slots are now occupied, including three direct Gmail imports.
+6. Run the bridge on a Mac/Pi that stays awake. Cloudflare hosts the site and AI, but it does not pull Gmail on its own. Closing the process or sleeping the Mac stops new ingestion. The setup session has started a polling process; no auto-start service or scheduled task is installed.
 
 ## Local bridge setup
 
@@ -54,12 +54,12 @@ Optional `--rotation 270` turns sampled frames counterclockwise for the sideways
 Once production is configured, omit `--dry-run` to upload a local file. For Gmail, run:
 
 ```sh
-.venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026
+.venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 270
 # After verifying the first report:
-.venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --watch
+.venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 270 --watch
 ```
 
-Defaults: `csce483gate@gmail.com`, America/Chicago camera timezone, and the existing ParcelSentinel production origin. Hidden prompts collect the ingestion key and Gmail app password. An app password must be created by the account owner. Optional environment variables: `CAMERA_INGEST_KEY`, `CAMERA_GMAIL_APP_PASSWORD`. No Gmail credentials are needed by Cloudflare.
+Defaults: `csce483gate@gmail.com`, America/Chicago camera timezone, and the existing ParcelSentinel production origin. On the setup Mac, `--use-keychain` reads the saved credentials without repeated prompts. The Gmail service is `ParcelSentinel Gmail bridge`, account `csce483gate@gmail.com`. Without that option, hidden prompts collect the credentials. An app password must be created by the account owner. Optional environment variables: `CAMERA_INGEST_KEY`, `CAMERA_GMAIL_APP_PASSWORD`. No Gmail credentials are needed by Cloudflare.
 
 The bridge's local dedup state lives in ignored `.camera-pilot/bridge.sqlite3`. Clearing it cannot bypass the server cap. A full pilot requires a deliberate storage/retention and budget decision before another batch; there is no public reset or deletion API. No automatic deletion has been scheduled.
 
@@ -81,11 +81,13 @@ Report states: `pending`, `ready`, `failed`, `not_configured`. An interrupted pr
 
 ## Validation record
 
-- Seven automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation.
+- Eight automated Worker tests pass: existing routes, private access, credential separation, concurrent five-event cap, content deduplication, ranged video retrieval, provider-failure behavior, evidence validation, and saved prose recovery without another AI call.
 - Three bridge tests pass: sender/subject/timezone parsing, strictly read-only IMAP command use, and refusal to redirect credentials.
 - Real received 24.9-second MP4: six frames extracted successfully (0, 2.025, 3.925, 5.925, 7.925, 9.825 seconds); original stored/retrieved byte-for-byte through the local SQLite Durable Object. Byte-range response matched source bytes.
 - Local browser verified valid/invalid sign-in, session persistence, sign-out, real clip playback, and sampled-image display. The supported browser-tool smoke check also verified the original demo login, all four reports, master timeline, library filters/empty state, and sign-out; the CDP harness was not run because this computer-use session requires the supported browser tool. AI was deliberately disabled in this test; the page accurately displays that no AI report was generated.
-- Cloudflare deployment dry-run passes. Live account model acceptance, real inference, production private access, and unattended Gmail ingestion remain activation checks.
+- Cloudflare deployment dry-run and branch preview build pass. Production secrets, approved model terms, private sign-in, and actual model inference are verified. All four originals were retrieved byte-for-byte by digest; an authenticated range request returned the correct 1,024 bytes. Production browser playback reached ready state 4 and advanced through the 24.9-second clip. A downloaded text report matched the displayed event summary and evidence limitations.
+- The first inference returned prose instead of the requested JSON. Its saved summary was recovered without another inference call; its unreliable frame-by-frame claims were discarded. Later prompts request a short paragraph with a 200-token output ceiling (the first request used 600). Three Gmail imports returned ready reports with this prompt. These are real model outputs, still unreviewed and not a visual-accuracy benchmark.
+- Keychain credential retrieval and read-only Gmail ingestion succeeded. Polling is active for the one remaining slot; no post-setup alert has yet tested the next polling cycle. When the cap is reached the bridge exits, and additional clips are not uploaded. Existing reports remain available.
 
 Run `npm run test:camera`, `npm run test:bridge`, syntax checks, the existing demo smoke test (or supported browser-tool equivalent), and `npm exec wrangler deploy -- --dry-run`. Local Wrangler AI bindings can call the real service even in local mode; keep `CAMERA_AI_ENABLED=false` unless explicitly running a real inference test.
 
