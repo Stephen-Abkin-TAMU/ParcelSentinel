@@ -23,7 +23,7 @@ function render(event) {
   const fragment = $('#event-template').content.cloneNode(true);
   const get = selector => fragment.querySelector(selector);
   get('.camera').textContent = event.camera;
-  get('.time').textContent = new Date(event.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+  get('.time').textContent = new Date(event.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
   // IDs originate from a server digest; do not let arbitrary data form a media URL.
   if (!/^[a-f0-9]{64}$/.test(event.id)) return document.createDocumentFragment();
   get('.event').id = `event-${event.id}`;
@@ -32,6 +32,7 @@ function render(event) {
     deleteTarget = event.id; $('#delete-target').textContent = `${event.camera} · ${new Date(event.timestamp).toLocaleString()}`;
     $('#delete-error').textContent = ''; $('#delete-dialog').showModal();
   });
+  get('video').setAttribute('aria-label', `Camera clip from ${event.camera}, ${get('.time').textContent}`);
   get('video').src = `/api/live/events/${event.id}/video`;
   get('.frames').src = `/api/live/events/${event.id}/frames`;
   get('.duration').textContent = `Original clip · ${event.durationSeconds.toFixed(1)} seconds · ${(event.bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -61,8 +62,8 @@ function downloadText(content, filename) {
 function renderMaster(data) {
   masterData = data;
   const ready = data.sources.filter(s => s.summary).length;
-  $('#master-coverage').textContent = `${data.sources.length} of up to 5 latest saved videos · ${ready} event ${ready === 1 ? 'report' : 'reports'} available`;
-  const states = { empty: 'No saved videos yet. The master report will summarize up to five when they arrive.', stale: 'Generate an overview of the latest saved videos.', pending: 'Preparing your master report…', failed: data.error || 'The master report could not be generated.' };
+  $('#master-coverage').textContent = `${data.sources.length} ${data.sources.length === 1 ? 'video' : 'videos'} included · ${ready} event ${ready === 1 ? 'report' : 'reports'} available`;
+  const states = { empty: 'No videos to summarize. A master report becomes available when the library contains a completed event report.', stale: 'Generate an overview of the latest saved videos.', pending: 'Preparing your master report…', failed: data.error || 'The master report could not be generated.' };
   $('#master-summary').textContent = data.status === 'ready' ? data.summary : states[data.status];
   $('#master-sources').replaceChildren(...data.sources.map(source => {
     const item = document.createElement('li'); const link = document.createElement('a');
@@ -71,9 +72,10 @@ function renderMaster(data) {
     item.append(link); return item;
   }));
   const button = $('#generate-master');
-  button.textContent = data.status === 'ready' ? 'Master report up to date' : data.status === 'pending' ? 'Generating…' : 'Generate master report';
+  button.textContent = data.status === 'ready' ? 'Report up to date' : data.status === 'pending' ? 'Generating…' : 'Generate report';
   button.disabled = masterBusy || !data.enabled || !ready || !data.remaining || ['ready', 'pending', 'failed'].includes(data.status);
   $('#download-master').hidden = data.status !== 'ready';
+  $('#master-evidence').hidden = !data.sources.length;
   $('#master-provenance').textContent = data.status === 'ready' ? `${data.provenance} · AI synthesis, not yet reviewed · Generated ${new Date(data.generatedAt).toLocaleString()}` : !data.enabled ? 'AI reporting is paused.' : !data.remaining ? 'The pilot master-report limit has been reached.' : '';
 }
 $('#generate-master').addEventListener('click', async () => {
@@ -109,17 +111,28 @@ async function refresh(quiet = false) {
   if (quiet && $('#delete-dialog').open) return;
   if (loading) { if (!quiet) refreshAgain = true; return; }
   const startedAtRevision = revision;
-  loading = true; $('#refresh').disabled = true;
+  loading = true; $('#refresh').disabled = true; $('#workspace').setAttribute('aria-busy', 'true');
   try {
     const [status, data, master] = await Promise.all([api('status'), api('events'), api('master')]);
     if (startedAtRevision !== revision) return;
     loggedIn(true);
+    $('#library-error').hidden = true;
     events = data.events;
     $('#saved-count').textContent = events.length;
     $('#nav-count').textContent = events.length;
     $('#report-count').textContent = events.filter(e => e.reportStatus === 'ready').length;
-    $('#latest-event').textContent = events.length ? new Date(events[0].timestamp).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) : 'Waiting';
+    $('#latest-event').textContent = events.length ? new Date(events[0].timestamp).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '—';
     $('#budget').textContent = `${status.stored ?? data.events.length} ${(status.stored ?? data.events.length) === 1 ? 'video' : 'videos'} stored · ${status.accepted} of ${status.limit} pilot slots used · ${status.remaining} ${status.remaining === 1 ? 'slot' : 'slots'} remaining · Collection ${!status.remaining ? 'paused at the pilot limit' : status.ingestionEnabled ? 'enabled while the bridge is running' : 'paused'}`;
+    const capped = status.remaining === 0;
+    const paused = capped || !status.ingestionEnabled;
+    $('.collection-strip').dataset.state = paused ? 'paused' : 'enabled';
+    $('#collection-state').textContent = paused ? 'Uploads paused' : 'Uploads enabled';
+    $('#collection-description').textContent = capped ? `${status.accepted} of ${status.limit} pilot slots used` : status.ingestionEnabled ? 'Requires the camera bridge to be running' : 'Collection is turned off';
+    $('#empty-library').hidden = events.length > 0;
+    $('#empty-description').textContent = capped
+      ? 'The five-video pilot is complete. New uploads are paused, and deleting clips does not reopen a processing slot.'
+      : !status.ingestionEnabled ? 'Collection is paused. New clips will appear here once collection is enabled and the camera bridge is running.'
+      : 'Person-detection clips will appear here when the camera sends an alert and the camera bridge is running.';
     if (!masterBusy) renderMaster(master);
     // Avoid resetting a playing video on automatic refresh.
     const playing = [...document.querySelectorAll('video')].some(v => !v.paused);
@@ -127,12 +140,20 @@ async function refresh(quiet = false) {
     if (!quiet || (!playing && version !== renderedEvents)) {
       $('#events').replaceChildren(...data.events.map(render));
       renderedEvents = version;
-      if (!data.events.length) { const empty = document.createElement('p'); empty.className = 'card'; empty.textContent = 'No camera events yet. New clips appear here when the camera bridge is running.'; $('#events').append(empty); }
+
     }
     applyView();
     message('');
-  } catch (error) { if (!quiet || error.status !== 401) message(error.message); }
-  finally { loading = false; $('#refresh').disabled = false; if (refreshAgain) { refreshAgain = false; await refresh(); } }
+  } catch (error) {
+    if (!quiet || error.status !== 401) message(error.message);
+    if (error.status !== 401) {
+      $('#collection-state').textContent = 'Status unavailable';
+      $('#collection-description').textContent = 'Use Refresh to try again';
+      $('.collection-strip').dataset.state = 'paused';
+      if (!renderedEvents) { $('#library-error').hidden = false; $('#empty-library').hidden = true; }
+    }
+  }
+  finally { loading = false; $('#refresh').disabled = false; $('#workspace').setAttribute('aria-busy', 'false'); if (refreshAgain) { refreshAgain = false; await refresh(); } }
 }
 async function prepareSignIn() {
   if (signInLoading) return;
@@ -152,7 +173,7 @@ async function prepareSignIn() {
         const response = await fetch('/api/auth/google', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({credential:result.credential})});
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
-        $('#signin-status').textContent = ''; await refresh();
+        $('#signin-status').textContent = ''; loggedIn(true); await refresh();
       } catch(error) { $('#signin-status').textContent = error.message; $('#retry-signin').hidden = false; }
     }});
     $('#google-signin').replaceChildren();
@@ -164,11 +185,12 @@ async function prepareSignIn() {
 function applyView() {
   const hash = location.hash;
   const view = hash === '#master' ? 'master' : hash === '#videos' || hash.startsWith('#event-') ? 'videos' : 'overview';
-  const titles = {overview:['Every event, in view.','Your latest clips and the story they tell.'],videos:['Your video library.','Original clips, with a concise report for each event.'],master:['The bigger picture.','A summary across your five latest saved events.']};
+  const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],master:['Master report','An overview of the latest five saved events.']};
   $('#page-title').textContent = titles[view][0]; $('#page-subtitle').textContent = titles[view][1];
-  $('#stats').hidden = view !== 'overview'; $('#master-panel').hidden = view === 'videos'; $('#library').hidden = view === 'master';
+  $('#stats').hidden = view !== 'overview'; $('#master-panel').hidden = view !== 'master'; $('#library').hidden = view === 'master';
   $('#library-title').textContent = view === 'overview' ? 'Recent events' : 'All events';
-  $('.search-label').hidden = view !== 'videos';
+  $('.search-label').hidden = view !== 'videos' || !events.length;
+  $('#view-all').hidden = view !== 'overview' || !events.length;
   document.querySelectorAll('[data-view]').forEach(link => { link.classList.toggle('active',link.dataset.view===view); if(link.dataset.view===view) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); });
   const query = view === 'videos' ? $('#event-search').value.toLowerCase().trim() : '';
   let shown = 0;
@@ -182,6 +204,7 @@ function applyView() {
 }
 $('#retry-signin').addEventListener('click', prepareSignIn);
 $('#event-search').addEventListener('input', applyView);
+$('#clear-search').addEventListener('click', () => { $('#event-search').value = ''; applyView(); $('#event-search').focus(); });
 window.addEventListener('hashchange', () => { $('#event-search').value=''; applyView(); if(location.hash.startsWith('#event-')) document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'}); else window.scrollTo(0,0); });
 $('#logout').addEventListener('click', async () => {
   try { const response = await fetch('/api/auth/logout',{method:'POST'}); if(!response.ok) throw new Error('Could not sign out. Please try again.'); window.google?.accounts?.id?.disableAutoSelect(); loggedIn(false); events=[]; await prepareSignIn(); message('Signed out.'); }
@@ -190,6 +213,6 @@ $('#logout').addEventListener('click', async () => {
 $('#refresh').addEventListener('click', () => refresh());
 setInterval(() => { if (!document.hidden && !$('#workspace').hidden) refresh(true); }, 30000);
 (async () => {
-  try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) await refresh(); else await prepareSignIn(); }
+  try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) { loggedIn(true); await refresh(); } else await prepareSignIn(); }
   catch { $('#signin-status').textContent = 'Could not reach the website. Please try again.'; $('#retry-signin').hidden=false; }
 })();
