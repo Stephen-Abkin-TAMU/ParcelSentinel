@@ -29,7 +29,7 @@ Open the local URL printed by Wrangler (usually `http://localhost:8787`). Config
 
 ## Professor demo walkthrough
 
-1. Sign in with the project Google account, choose **Sample walkthrough**, and show the fictional box state: locked, lid closed, package collected.
+1. Sign in with the project Google account, open `/demo/` directly (its dashboard link is temporarily hidden), and show the fictional box state: locked, lid closed, package collected.
 2. Open one of the four sample clips. Play or scrub its illustrated sequence and click the ordered evidence to see the sample sensors change.
 3. Review the event's report, observations, and access record.
 4. Open **Master report** to follow delivery → passerby → denied access → authorized pickup. Evidence links open the corresponding event report.
