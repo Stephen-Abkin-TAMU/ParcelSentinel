@@ -1,6 +1,13 @@
 # ParcelSentinel prototype design and engineering handoff
 
 
+## Current camera interface — October 23 design cleanup
+
+The production camera UI follows the project's Interface Design guidance. The implementation replaces the dark navigation rail, oversized promotional headings, metric-card grid, and gradient master banner with a quiet green/neutral system. Overview prioritizes recent events; the library pairs each timestamped original with its report; the master report has a dedicated view. Sign-in is a compact account-focused page. Collection status distinguishes enabled uploads, a paused pilot, and unavailable data; an empty library no longer promises new imports after the lifetime cap is exhausted.
+
+
+Verification: 24 authentication/camera/read-only bridge checks, JavaScript syntax checks, and Wrangler dry run passed. Supported browser checks replace the CDP harness: populated and empty fixtures, paused/enabled collection, request errors, search/clear, master source links, deletion dialog cancellation/Escape, and sign-in layout. Responsive fixtures use actual 390px/768px/1440px iframe viewports; no horizontal document overflow at 390px or 768px. Test content is explicitly labeled and stays outside deployed assets. No real footage is restored or new inference triggered by this redesign.
+
 ## What this milestone demonstrates
 
 The team asked for a polished, bare-bones website to show a professor the project vision before selecting a VLM or wiring hardware and notifications. The resident should understand the box state immediately, inspect a recorded interaction, then see how several interactions form one delivery story.
