@@ -82,6 +82,14 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(process.call_count,8)
         self.assertTrue(all(op[0] in ('search','fetch') for op in operations))
 
+    def test_reanalysis_sends_to_repair_endpoint_with_upright_samples(self):
+        args=SimpleNamespace(rotation=0,dry_run=False,url='https://camera.example',reanalyze_existing=True)
+        with patch.object(bridge,'sample_video',return_value=(25,[0,5,10,15,20,24.8],b'jpeg')) as sample, patch.object(bridge,'request_json',return_value={'id':'test','reportStatus':'ready'}) as request:
+            bridge.process({'camera':'Front Door'},b'video',args,'test-key')
+            sample.assert_called_once_with(b'video',0)
+            self.assertEqual(request.call_args.args[2],'reports/reanalyze')
+            self.assertIn(b'"rotationDegrees": 0',request.call_args.args[3])
+
     def test_no_credential_redirect(self):
         self.assertIsNone(bridge.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://other.example'))
 

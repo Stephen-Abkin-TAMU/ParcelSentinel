@@ -5,10 +5,10 @@
 
 - No lifetime clip-count cap and no automatic deletion. Originals, sampled images, and reports stay until viewer-confirmed deletion.
 - Storage reserves up to 900,000,000 bytes including video, frames, and a 32 KiB metadata allowance per event. This leaves headroom below the free SQLite Durable Object's 1 GB limit. Actual Cloudflare/account limits still apply; no paid plan is enabled. A full archive refuses new clips with HTTP 507 and keeps all existing clips. The bridge waits and retries after the user frees space.
-- Each original is at most 8 MiB and 300 seconds. Samples use at most six frames in the first ten seconds, a contact sheet of at most 1 MiB, and bounded 4K/1,200-frame decoding. The full original remains available.
-- Up to 100 event-report attempts per UTC day, one attempt per event, at most 450 output tokens. This is an application call allowance, not a guarantee about Cloudflare's shared free neuron allocation. Failed attempts consume allowance and are not retried automatically.
+- Each original is at most 8 MiB and 300 seconds. Samples use at most six frames in the first thirty seconds, a contact sheet of at most 1 MiB, and bounded 4K/2,400-frame decoding. The full original remains available.
+- Up to 100 event-report attempts per UTC day, one attempt per event, at most 120 output tokens. This is an application call allowance, not a guarantee about Cloudflare's shared free neuron allocation. Failed attempts consume allowance and are not retried automatically.
 - Clips continue saving when the daily report allowance is exhausted or AI is disabled. Reports are queued and processed by the bridge when enabled allowance becomes available. A queue claim and budget reservation are transactional, so concurrent requests cannot double-process an event. An interrupted in-flight report may remain pending and requires investigation; it is not blindly retried.
-- The master report uses the latest five retained clips by event time, presented oldest to newest. It is generated on request, cached for its source set, and limited to ten attempts per UTC day at 700 output tokens each. It summarizes event reports rather than rewatching originals. Missing reports are labeled.
+- The master report uses the latest five retained clips by event time, presented oldest to newest. It is generated on request, cached for its source set, and limited to ten attempts per UTC day at 240 output tokens each. It summarizes event reports rather than rewatching originals. Missing reports are labeled.
 - Duplicate video bytes and previously deleted digests are never reimported, including during inbox rescans. Deletion frees storage but does not reset the daily AI budget.
 - Library API pages contain up to 50 events ordered newest-first. The website loads additional pages on demand; search covers loaded events. Counts cover the entire archive. Master selection uses the chronological index independently of the displayed page.
 
@@ -17,7 +17,7 @@
 Run from the repository with the existing local virtual environment:
 
 ```sh
-.venv/bin/python -u scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 270 --watch
+.venv/bin/python -u scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 0 --watch
 ```
 
 The bridge checks Gmail every 60 seconds. It scans matching UIDs oldest-first, remembers handled UIDs with UIDVALIDITY and content fingerprints, and handles up to 50 new messages per cycle before continuing the backlog next cycle. A queued or failed report does not halt clip imports. Before each scan it processes up to ten queued reports. Temporary connection errors and full storage are retried in watch mode.
@@ -26,11 +26,19 @@ The Mac must remain awake and the process must remain running. Cloudflare hosts 
 
 ## Security and report evidence
 
-Google SSO restricts viewing to csce483gate@gmail.com. The ingestion key authorizes only uploads, status, and processing one queued report; it cannot read private clips. All viewer writes require a same-origin signed session. See [GOOGLE_SIGNIN.md](GOOGLE_SIGNIN.md).
+Google SSO restricts viewing to csce483gate@gmail.com. The ingestion key authorizes uploads, status, processing one queued report, and explicitly reanalyzing an outdated retained clip; it cannot read private clips. All viewer writes require a same-origin signed session. See [GOOGLE_SIGNIN.md](GOOGLE_SIGNIN.md).
 
 Gmail stays strictly read-only: IMAP EXAMINE and BODY.PEEK only. No send, draft, delete, mark-read, label, archive, or move operation is implemented. Deleting website clips never changes Gmail or local downloaded copies.
 
-New event reports target a 3–5 sentence paragraph (60–120 words), and master reports target 4–7 sentences (90–180 words). Sparse evidence should produce shorter text, never padding. Existing event reports are preserved; master reports can be regenerated under the updated style. Reports use visible actions and interactions, omitting camera/frame narration, decor, clothing, guessed locations, and generic conclusions. Outputs remain unreviewed model interpretations. No identity, intent, theft, authorization, audio, lock state, or package-sensor state is inferred. Cloud AI cannot control the physical lock. The master report cannot establish continuity between separate events.
+New event reports target 1–2 short sentences about visible actions/gestures and the recognizable setting, without a parcel-specific assumption. A complete-sentence formatter enforces two sentences and 60 words, strips introductory image boilerplate and trailing notes, and rejects numbered-frame narration. Master reports target 2–3 sentences, bounded at 90 words. These checks do not establish visual accuracy: Llama can still misread gestures or objects. No identity, intent, theft, authorization, audio, lock state, or package-sensor state is inferred. Cloud AI cannot control the physical lock.
+
+### Correcting outdated analyses
+
+The explicitly invoked `--reanalyze-existing` bridge option performs a one-time read-only inbox scan (up to 50 matching messages). It resubmits original bytes and newly upright samples to `POST /api/live/reports/reanalyze`. This endpoint requires the ingestion credential and enabled ingestion, cannot read media, and cannot create missing events or restore tombstones. Identical video digest plus matching camera/timestamp are required. Only an outdated analysis version is replaced, once per version; repeats do not spend another AI call. Pending analyses cannot be replaced. Daily budgets still apply, excess work queues, and deletions during inference win. The old incorrect report is cleared while replacement is queued; original video bytes stay untouched. A reanalysis scan uses temporary local dedup state, preserving the continuous bridge's database. Do not use it with `--watch`.
+
+```sh
+.venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 0 --reanalyze-existing
+```
 
 ## Configuration and verification
 

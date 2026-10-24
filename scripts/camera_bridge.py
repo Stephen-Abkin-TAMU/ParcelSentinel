@@ -47,7 +47,7 @@ def keychain_secret(service, account):
 
 
 def sample_video(video, rotation=0):
-    """Decode once; label actual frame times, with <=6 frames, all <=10 seconds."""
+    """Decode once; label actual frame times, with <=6 frames, all <=30 seconds."""
     import av
     from PIL import Image, ImageDraw
     if not 12 <= len(video) <= VIDEO_LIMIT or video[4:8] != b'ftyp':
@@ -62,18 +62,18 @@ def sample_video(video, rotation=0):
         duration = float(stream.duration * stream.time_base) if stream.duration is not None else (container.duration or 0) / av.time_base
         if not 0 < duration <= 300:
             raise ValueError('Video must be between 0 and 300 seconds')
-        # Stay just inside the interval so a frame past 10s is never substituted.
-        end = min(9.8, max(0, duration - 0.2))
+        # Stay just inside the interval so a frame past 30s is never substituted.
+        end = min(29.8, max(0, duration - 0.2))
         targets = [end * i / 5 for i in range(6)]
         samples, stamps, target_index = [], [], 0
         origin = float((stream.start_time or 0) * stream.time_base)
         for decoded_count, frame in enumerate(container.decode(stream)):
-            if decoded_count >= 1200:
+            if decoded_count >= 2400:
                 break
             if frame.time is None:
                 continue
             stamp = float(frame.time) - origin
-            if stamp > min(10, duration) or len(samples) >= 6:
+            if stamp > min(30, duration) or len(samples) >= 6:
                 break
             if stamp < 0 or stamp + 0.0001 < targets[target_index]:
                 continue
@@ -88,7 +88,7 @@ def sample_video(video, rotation=0):
             stamps.append(rounded)
             target_index += 1
         if not samples:
-            raise ValueError('No usable frames found in the first 10 seconds')
+            raise ValueError('No usable frames found in the first 30 seconds')
         sheet = Image.new('RGB', (480 * 3, 332 * ((len(samples) + 2) // 3)), '#152a24')
         draw = ImageDraw.Draw(sheet)
         for index, (image, stamp) in enumerate(zip(samples, stamps)):
@@ -156,7 +156,7 @@ def process(metadata, video, args, key):
         print(f'Prepared {len(times)} frames from a {duration:g}s original. No upload or AI call made. Files: {output.resolve()}')
         return {'id': hashlib.sha256(video).hexdigest(), 'reportStatus': 'dry_run'}
     body, content_type = multipart(metadata, video, frames)
-    result = request_json(args.url, key, 'ingest', body, content_type)
+    result = request_json(args.url, key, 'reports/reanalyze' if getattr(args, 'reanalyze_existing', False) else 'ingest', body, content_type)
     print(f'Event {result["id"][:12]}: ' + ('already saved' if result.get('duplicate') else result.get('reportStatus', 'saved')))
     return result
 
@@ -221,6 +221,7 @@ def main():
     parser.add_argument('--email', default='csce483gate@gmail.com')
     parser.add_argument('--timezone', default='America/Chicago')
     parser.add_argument('--since', default=datetime.now(ZoneInfo('America/Chicago')).strftime('%d-%b-%Y'), help='Oldest email date, e.g. 23-Oct-2026')
+    parser.add_argument('--reanalyze-existing', action='store_true', help='Replace outdated analyses of retained clips once per report version; never import missing clips')
     parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds; keep clips until manually deleted')
     parser.add_argument('--use-keychain', action='store_true', help='Read previously saved project credentials from macOS Keychain')
     parser.add_argument('--file', type=Path, help='Upload one local MP4 instead of reading Gmail')
@@ -230,6 +231,8 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='Prepare one local contact sheet without uploading or calling AI')
     parser.add_argument('--output', default='.camera-pilot/preview')
     args = parser.parse_args()
+    if args.reanalyze_existing and args.watch:
+        parser.error('--reanalyze-existing is a one-time operation, not watch mode')
     parsed = urlparse(args.url)
     if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1')):
         parser.error('Use HTTPS, except for a localhost test')
@@ -250,7 +253,7 @@ def main():
         return
     password = os.environ.get('CAMERA_GMAIL_APP_PASSWORD') or (keychain_secret('ParcelSentinel Gmail bridge', args.email) if args.use_keychain else getpass.getpass('Project Gmail app password (hidden; not saved): '))
     state_dir = Path('.camera-pilot'); state_dir.mkdir(mode=0o700, exist_ok=True)
-    with sqlite3.connect(state_dir / 'bridge.sqlite3') as state:
+    with sqlite3.connect(':memory:' if args.reanalyze_existing else state_dir / 'bridge.sqlite3') as state:
         state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
         while True:
             try:

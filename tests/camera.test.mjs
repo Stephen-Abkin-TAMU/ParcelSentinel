@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CameraEvents, cameraRoute, parseReport, normalizeMaster, validateMetadata, LIMITS } from '../src/camera.js';
+import { CameraEvents, cameraRoute, parseReport, normalizeMaster, validateMetadata, LIMITS, REPORT_STYLE, conciseActivity } from '../src/camera.js';
 import worker from '../src/index.js';
 import { issueSession, ALLOWED_EMAIL } from '../src/auth.js';
 
@@ -90,7 +90,7 @@ test('failed AI calls consume one slot and are not retried by duplicate uploads'
 });
 test('invalid evidence is rejected before storage or inference', async () => {
   const { env, storage, calls } = setup();
-  for (const meta of [{ ...metadata, timestamp: 'no timezone' }, { ...metadata, frameSeconds: [0, 11] }, { ...metadata, detection: 'Motion' }]) {
+  for (const meta of [{ ...metadata, timestamp: 'no timezone' }, { ...metadata, frameSeconds: [0, 31] }, { ...metadata, detection: 'Motion' }]) {
     assert.equal((await cameraRoute(upload(env, 0, meta), env)).status, 400);
   }
   assert.equal(calls(), 0); assert.equal(await storage.get('count'), undefined);
@@ -144,7 +144,7 @@ test('deletion during event inference cannot resurrect the event', async () => {
 });
 test('master summarizes latest five chronologically, authenticates, caches, and limits concurrent inference', async () => {
   let modelCalls = 0;
-  const { env, storage } = setup({ AI: { async run(model, input) { modelCalls++; assert.equal(input.max_tokens, 700); assert.ok(!input.image); return { response: 'Across the available reports, people are described near a desk. The clips do not establish a continuous interaction.' }; } } });
+  const { env, storage } = setup({ AI: { async run(model, input) { modelCalls++; assert.equal(input.max_tokens, 240); assert.ok(!input.image); return { response: 'Across the available reports, people are described near a desk. The clips do not establish a continuous interaction.' }; } } });
   for (let n = 0; n < 6; n++) await storage.put(`event:${String(n).repeat(64)}`, { ...metadata, id: String(n).repeat(64), timestamp: `2026-10-23T${10+n}:00:00Z`, reportStatus: n === 5 ? 'failed' : 'ready', report });
   const cookie = await signIn(env);
   assert.equal((await cameraRoute(mutate('master', '', 'POST'), env)).status, 401);
@@ -182,8 +182,8 @@ test('master formatting removes repeated sentences and truncated tails without n
   assert.throws(() => normalizeMaster('An incomplete response without punctuation'));
   assert.equal(normalizeMaster('1. A person stands near a desk. 2. Another person sits at a table.\n3. Someone reaches for a cup.'), 'A person stands near a desk. Another person sits at a table. Someone reaches for a cup.');
   const detailed = Array.from({length: 6}, (_, i) => `During event ${i + 1}, a person approaches the table, reaches toward an object, and places it beside the chair before stepping away.`).join(' ');
-  assert.equal(normalizeMaster(detailed), detailed);
-  assert.equal(normalizeMaster('People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.'), 'People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.');
+  assert.equal(normalizeMaster(detailed), detailed.match(/[^.!?]+[.!?]+/g).slice(0, 3).map(s => s.trim()).join(' '));
+  assert.equal(normalizeMaster('People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.'), 'People sit at a desk. A person holds a phone. Someone stands behind a counter.');
   assert.equal(normalizeMaster('A person sits at a desk. Note: The log uses plain prose. It follows the instructions.'), 'A person sits at a desk.');
   const { env, storage, calls } = setup(); const cookie = await signIn(env);
   await storage.put('master', { status: 'ready', summary: raw, fingerprint: await env.CAMERA_EVENTS.get().fingerprint([]) });
@@ -265,4 +265,57 @@ test('storage exhaustion never evicts clips and deletion releases the reserved b
   assert.equal((await storage.get('archive')).bytes,LIMITS.storageBytes-originalBytes);
   assert.equal((await cameraRoute(upload(env,2),env)).status,201);
   assert.equal((await (await cameraRoute(upload(env),env)).json()).deleted,true);
+});
+
+const reanalyze = async (env, n = 0, meta = metadata) => {
+  const original = upload(env, n, meta);
+  return new Request(base + '/api/live/reports/reanalyze', { method: 'POST', headers: original.headers, body: await original.blob() });
+};
+test('concise actions retain gestures and setting, remove boilerplate, and reject sample narration', () => {
+  assert.equal(conciseActivity('The image shows a person raising one hand in a room with tables and chairs.\n\nNote: This was captured by a camera.'), 'A person raising one hand in a room with tables and chairs.');
+  assert.equal(conciseActivity('A person raises one hand near a table. A person raises one hand near a table. Another person remains seated. An unfinished'), 'A person raises one hand near a table. Another person remains seated.');
+  assert.throws(() => conciseActivity('In the first sample, a person picks up a parcel. In the second sample, they leave.'));
+  assert.throws(() => conciseActivity('words '.repeat(100)));
+});
+test('event inference carries exact image bytes and general action instructions', async () => {
+  const {env} = setup({AI: {async run(model, input) {
+    assert.equal(input.image, 'data:image/jpeg;base64,/9j/2Q==');
+    assert.ok(input.messages.every(m => typeof m.content === 'string'));
+    assert.match(input.messages[1].content, /action or gesture/);
+    assert.doesNotMatch(JSON.stringify(input.messages), /parcel/i);
+    return {response: 'A person raises a hand in a room with tables and chairs.'};
+  }}});
+  assert.equal((await (await cameraRoute(upload(env),env)).json()).reportStatus, 'ready');
+});
+test('reanalysis requires ingestion auth, preserves video, and runs once per version', async () => {
+  const {env,storage,calls} = setup(); const cookie = await signIn(env);
+  const {id} = await (await cameraRoute(upload(env),env)).json();
+  const old = await storage.get(`event:${id}`); old.analysisVersion = 'old'; await storage.put(`event:${id}`,old);
+  const bad = await reanalyze(env); bad.headers.delete('Authorization'); bad.headers.set('Cookie',cookie);
+  assert.equal((await cameraRoute(bad,env)).status,401);
+  const original = await storage.get(`video:${id}:0`);
+  await Promise.all([cameraRoute(await reanalyze(env),env),cameraRoute(await reanalyze(env),env)]);
+  assert.equal(calls(),2); assert.equal(await storage.get('count'),1);
+  assert.deepEqual(await storage.get(`video:${id}:0`),original);
+  assert.equal((await storage.get(`event:${id}`)).analysisVersion,REPORT_STYLE);
+  const archive=await storage.get('archive'); assert.equal(archive.stored,1); assert.equal(archive.ready,1); assert.equal(archive.queued,0);
+  await cameraRoute(mutate(`events/${id}`,cookie,'DELETE'),env);
+  assert.equal((await (await cameraRoute(await reanalyze(env),env)).json()).deleted,true);
+  assert.equal((await (await cameraRoute(await reanalyze(env,99),env)).json()).missing,true);
+  assert.equal(calls(),2); assert.equal((await storage.get('archive')).stored,0);
+});
+test('reanalysis respects daily budget and deletion while inference runs', async () => {
+  const {env,storage} = setup(); const cookie = await signIn(env);
+  const {id} = await (await cameraRoute(upload(env),env)).json();
+  const old=await storage.get(`event:${id}`); old.analysisVersion='old'; await storage.put(`event:${id}`,old);
+  await storage.put('event-budget',{day:new Date().toISOString().slice(0,10),used:LIMITS.eventCalls});
+  await cameraRoute(await reanalyze(env),env);
+  assert.equal((await storage.get(`event:${id}`)).reportStatus,'queued');
+  assert.equal((await storage.get('archive')).ready,0); assert.equal((await storage.get('archive')).queued,1);
+  let release,started; const begun=new Promise(r=>started=r);
+  env.AI={async run(){started();await new Promise(r=>release=r);return {response:report.summary};}};
+  await storage.put('event-budget',{day:new Date().toISOString().slice(0,10),used:0});
+  const pending=env.CAMERA_EVENTS.get().generateEvent(id); await begun;
+  await cameraRoute(mutate(`events/${id}`,cookie,'DELETE'),env); release(); await pending;
+  assert.equal(await storage.get(`event:${id}`),undefined); assert.equal((await storage.get('archive')).ready,0);
 });

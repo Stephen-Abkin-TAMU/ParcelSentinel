@@ -159,3 +159,7 @@ This verifies the prototype interaction and package compatibility, not productio
 5. **Choose and integrate the VLM separately.** Preserve the distinction between camera observations, sensor/access facts, interpretations, and conclusions across events. Add provenance/model information only when real. Avoid coupling UI code to one model provider.
 6. **Add notifications only when requested.** Build real delivery/review triggers and failure states without changing physical lock authority.
 
+
+## Brief action reports — October 23 evening
+
+The user superseded the long-paragraph direction: report general actions and recognizable surroundings, with no parcel assumption. See CAMERA_PILOT.md for upright 30-second sampling, bounded prose, and digest-matched reanalysis. UI layout and authentication remain unchanged.
