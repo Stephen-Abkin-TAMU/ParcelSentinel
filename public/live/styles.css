@@ -81,9 +81,7 @@ body.signed-in main { margin-left: 224px; padding: 40px clamp(24px,4vw,64px) 24p
 .collection-strip > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
 .collection-strip strong { font-weight: 500; }
 #collection-description { color: var(--muted); }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-.collection-strip[data-state="paused"] .status-dot { background: var(--warning); }
-.collection-strip[data-state="enabled"] .status-dot { background: var(--green); }
+.collection-strip[data-state="paused"] #collection-state { color: var(--warning); }
 .collection-info { max-width: 400px; }
 .collection-info > div { padding-top: 12px; color: var(--muted); }
 .collection-info p:last-child { margin-bottom: 0; }
@@ -187,7 +185,7 @@ dialog h2 { margin-bottom: 16px; }
   .event-grid { grid-template-columns: 1fr; gap: 16px; }
   .collection-info { max-width: 100%; }
   .collection-strip > div { gap: 8px; }
-  #collection-description { width: 100%; padding-left: 14px; }
+  #collection-description { padding-left: 0; }
   .empty-state { padding: 40px 20px; }
   .master { padding: 20px; }
   .master > .heading { align-items: start; flex-direction: column; gap: 16px; }

@@ -151,7 +151,7 @@ async function refresh(quiet = false) {
   if (quiet && $('#delete-dialog').open) return;
   if (loading) { if (!quiet) refreshAgain = true; return; }
   const startedAtRevision = revision;
-  loading = true; $('#refresh').disabled = true; $('#workspace').setAttribute('aria-busy', 'true');
+  loading = true; $('#workspace').setAttribute('aria-busy', 'true');
   try {
     const [status, data, master] = await Promise.all([api('status'), api('events'), api('master')]);
     if (startedAtRevision !== revision) return;
@@ -173,8 +173,10 @@ async function refresh(quiet = false) {
     const storageMB = (status.storageBytes / 1e6).toFixed(1);
     $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB reserved storage · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
     $('.collection-strip').dataset.state = paused ? 'paused' : 'enabled';
-    $('#collection-state').textContent = paused ? 'Uploads paused' : 'Uploads enabled';
-    $('#collection-description').textContent = storageFull ? 'Delete clips to free storage' : !status.ingestionEnabled ? 'Collection is turned off' : status.aiRemaining === 0 ? 'Clips are saved; AI reports wait for the daily reset' : `${totalStored} saved · ${storageMB} MB used · Bridge must be running`;
+    const notice = storageFull ? 'Storage full' : !status.ingestionEnabled ? 'Uploads paused' : status.aiRemaining === 0 && status.queued > 0 ? 'Reports queued' : '';
+    $('#collection-state').textContent = notice;
+    $('#collection-state').hidden = !notice;
+    $('#collection-description').textContent = `${totalStored} ${totalStored === 1 ? 'clip' : 'clips'} · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB`;
     $('#empty-library').hidden = events.length > 0;
     $('#empty-description').textContent = !status.ingestionEnabled ? 'Collection is paused. New clips will appear once collection is enabled and the camera bridge is running.' : 'New person-detection clips appear here while the camera bridge is running. Videos stay until you delete them.';
     if (!masterBusy) renderMaster(master);
@@ -191,13 +193,14 @@ async function refresh(quiet = false) {
   } catch (error) {
     if (!quiet || error.status !== 401) message(error.message);
     if (error.status !== 401) {
-      $('#collection-state').textContent = 'Status unavailable';
-      $('#collection-description').textContent = 'Use Refresh to try again';
+      $('#collection-state').textContent = 'Reconnecting…';
+      $('#collection-state').hidden = false;
+      if (!renderedEvents) $('#collection-description').textContent = 'Updates will retry automatically';
       $('.collection-strip').dataset.state = 'paused';
       if (!renderedEvents) { $('#library-error').hidden = false; $('#empty-library').hidden = true; }
     }
   }
-  finally { loading = false; $('#refresh').disabled = false; $('#workspace').setAttribute('aria-busy', 'false'); if (refreshAgain) { refreshAgain = false; await refresh(); } }
+  finally { loading = false; $('#workspace').setAttribute('aria-busy', 'false'); if (refreshAgain) { refreshAgain = false; await refresh(); } }
 }
 async function prepareSignIn() {
   if (signInLoading) return;
@@ -271,7 +274,6 @@ $('#logout').addEventListener('click', async () => {
   try { const response = await fetch('/api/auth/logout',{method:'POST'}); if(!response.ok) throw new Error('Could not sign out. Please try again.'); window.google?.accounts?.id?.disableAutoSelect(); loggedIn(false); events=[]; await prepareSignIn(); message('Signed out.'); }
   catch(error) { message(error.message); }
 });
-$('#refresh').addEventListener('click', () => refresh());
 setInterval(() => { if (!document.hidden && !$('#workspace').hidden) refresh(true); }, 30000);
 (async () => {
   try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) { loggedIn(true); await refresh(); } else await prepareSignIn(); }
