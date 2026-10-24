@@ -8,7 +8,7 @@ Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.steph
 
 ## Camera event pilot
 
-Open [Camera workspace](https://parcelsentinel.stephen122204.workers.dev/live/) for five saved real clips and their generated summaries. This has separate authentication; the public demo login cannot access camera data.
+Open [ParcelSentinel](https://parcelsentinel.stephen122204.workers.dev/) and continue with Google using **csce483gate@gmail.com**. The main dashboard includes the five saved clips, event reports, and master report. Other accounts are rejected by the server. No website password is shown or stored; the former demo and workspace-key logins are retired. See [Google sign-in setup](docs/GOOGLE_SIGNIN.md).
 
 The pilot accepts **five unique events total**, keeps each full MP4 (up to 8 MiB), and analyzes up to six frames from the first ten seconds. A local read-only Gmail bridge delivers attachments while it is running. Each clip has a Delete button with confirmation. The Master report combines up to five latest saved event summaries and links back to their clips. Reports are visual interpretations, not lock/access decisions. Deleting a website clip leaves Gmail/Mac copies untouched and does not reset the pilot limit.
 
@@ -23,32 +23,34 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Wrangler (usually `http://localhost:8787`). Sign in with **user1** / **example**.
+Open the local URL printed by Wrangler (usually `http://localhost:8787`). Configure a separate local Google test client and session secret as described in `docs/GOOGLE_SIGNIN.md`. Authentication fails closed when unconfigured.
 
 ## Professor demo walkthrough
 
-1. Sign in and show the box state: locked, lid closed, package collected.
+1. Sign in with the project Google account, choose **Sample walkthrough**, and show the fictional box state: locked, lid closed, package collected.
 2. Open one of the four sample clips. Play or scrub its illustrated sequence and click the ordered evidence to see the sample sensors change.
 3. Review the event's report, observations, and access record.
 4. Open **Master report** to follow delivery → passerby → denied access → authorized pickup. Evidence links open the corresponding event report.
 5. Use **Video library** to search or filter the four events. Reports can be downloaded as text, and the master report can be printed.
 
-All activity in the original demo at `/` is fictional sample data dated October 12, 2026. Clips are illustrated simulations, not real footage. Reports are handwritten examples; no VLM, camera, notification service, or hardware is connected. The hardcoded browser login is only a demo gate; sample files are public. The demo session lasts until sign-out or closing the tab.
+All activity in the walkthrough at `/demo/` is fictional sample data dated October 12, 2026. Clips are illustrated simulations and reports are handwritten examples. It shares the main site's server-verified Google session. Real reports and videos live on the main dashboard; the real view does not claim connected sensor or lock state.
 
 ## Files and integration boundaries
 
 - `public/demo-data.js`: sample status, event types, ordered sensor evidence, and report content.
-- `public/app.js`: login, dashboard, library, report views, and simulated clip playback.
+- `public/index.html` and `public/live/`: Google sign-in and the real camera dashboard, library, and master report.
+- `src/auth.js`: Google token verification, exact account restriction, signed sessions, and logout.
+- `public/app.js`: the protected fictional walkthrough and simulated clip playback.
 - `public/styles.css`: responsive light/green design and print layout. Google Fonts are optional; local sans-serif fallbacks work without network access.
 - `src/index.js`: existing Worker API and static asset fallback. `/api/secret-check` checks configuration without returning a secret value.
 - `wrangler.jsonc`: existing Cloudflare Worker and asset configuration.
 - `docs/PROTOTYPE_DESIGN.md`: implementation decisions, data contract, visual direction, limitations, and future integration roadmap.
 
-No frontend build is needed. The separate camera pilot adds bounded private media, server-side authentication, and model inference. Device records and outgoing report notifications remain unconnected. Physical lock authority must remain local and deterministic.
+No frontend build is needed. The integrated camera pilot provides bounded private media, Google authentication, and model inference. Device records and outgoing report notifications remain unconnected. Physical lock authority must remain local and deterministic.
 
 ## Future environment variables and secrets
 
-A gitignored `.env` has been created locally with empty future placeholders. On a new checkout, copy `.env.example` to `.env`. Nothing needs filling in for this prototype, and the future names are not yet wired into features.
+A gitignored `.env` has been created locally with empty future placeholders. On a new checkout, copy `.env.example` to `.env`. Google sign-in needs `GOOGLE_CLIENT_ID` and a random `SESSION_SECRET`; ingestion needs `CAMERA_INGEST_KEY`. Other placeholders remain reserved.
 
 Wrangler supports local `.env` files. If `.dev.vars` exists, it takes precedence and `.env` is not loaded; choose one format. `.dev.vars.example` is supplied as an alternative. See [Cloudflare's local environment guide](https://developers.cloudflare.com/workers/local-development/environment-variables/).
 

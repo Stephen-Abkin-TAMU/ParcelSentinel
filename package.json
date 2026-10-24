@@ -8,9 +8,13 @@
     "deploy": "wrangler deploy",
     "test:demo": "node scripts/demo-smoke-test.mjs",
     "test:camera": "node --test tests/camera.test.mjs",
-    "test:bridge": "python3 -m unittest discover -s tests -p 'test_*.py'"
+    "test:bridge": "python3 -m unittest discover -s tests -p 'test_*.py'",
+    "test:auth": "node --test tests/auth.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.47.0"
+  },
+  "dependencies": {
+    "jose": "^6.2.13"
   }
 }

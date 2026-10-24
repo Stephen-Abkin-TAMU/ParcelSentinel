@@ -4,7 +4,7 @@ Status on October 23, 2026: production is active. Five original camera clips and
 
 ## Flow and limits
 
-Reolink → project Gmail → read-only Python bridge on a Mac/Pi → authenticated Worker ingestion → private SQLite Durable Object storage → one Workers AI call → `/live/`.
+Reolink → project Gmail → read-only Python bridge on a Mac/Pi → authenticated Worker ingestion → private SQLite Durable Object storage → one Workers AI call → the main dashboard at `/`.
 
 - Five unique attachments **total**, not five per day. There is no automatic reset or retry. Duplicate MP4 bytes are deduplicated by SHA-256 even if the email timestamp changes.
 - Original clip ≤8 MiB and ≤300 seconds; decoding is limited to 4K frames and 1,200 decoded frames per clip. Keep the original, including footage beyond the analysis window.
@@ -18,9 +18,9 @@ Ten seconds is a reasonable initial analysis window for short pass-by events. It
 
 ## Security and evidence
 
-The old `user1` / `example` login protects only fictional demo navigation. Real clips and reports require a separate server-verified viewer session. Every private API route, including video ranges and sampled images, checks authentication. No footage or keys enter static assets or GitHub.
+The main website and fictional walkthrough now share Google SSO restricted to the verified account csce483gate@gmail.com. Every private API route, including video ranges and sampled images, checks its signed session. No footage or keys enter static assets or GitHub. See [Google sign-in and unified dashboard](GOOGLE_SIGNIN.md).
 
-Use distinct random `CAMERA_VIEW_KEY` and `CAMERA_INGEST_KEY` secrets (at least 32 characters). Sign-in issues an eight-hour HMAC-signed HttpOnly, SameSite=Strict, Secure cookie in production. Keys are never stored in browser JavaScript/localStorage. Rotate the viewer secret to invalidate existing sessions. The bridge key permits only ingest and budget/status checks, not reading clips. This is a shared-key pilot, not individual accounts or a complete audit system.
+Use distinct random `SESSION_SECRET` and `CAMERA_INGEST_KEY` secrets of at least 32 characters. Seven-day viewing cookies are Secure, HttpOnly, SameSite=Lax, host-only, and bound to the production origin. The old workspace key and demo login are retired. Rotating the session secret invalidates existing sessions. The bridge key permits only ingest and budget/status checks, not reading clips.
 
 Gmail access uses `select(..., readonly=True)` (IMAP EXAMINE), search, and `BODY.PEEK[]`. No STORE, marking read, label, delete, draft, send, or other mailbox mutation exists in the bridge. It reads the project app password from macOS Keychain with `--use-keychain`, or accepts a hidden prompt/environment variable on another host. No credential belongs in a committed file. Google app passwords grant broader mailbox capability than this code uses; consider OAuth read-only scopes for production. Exact sender/subject matching reduces accidental intake but is not cryptographic camera provenance.
 
@@ -29,7 +29,7 @@ UI text is inserted using `textContent`, not untrusted HTML. Reports accept boun
 ## Production setup and restart
 
 1. Deploy the reviewed code through the existing GitHub `main` → Cloudflare build. Production activation switches are true after the approved setup. Branch previews and `npm run dev` keep both switches false.
-2. Configure the two production secrets on Worker `parcelsentinel` using Cloudflare Settings → Variables and Secrets, or `npx wrangler secret put CAMERA_VIEW_KEY` and `npx wrangler secret put CAMERA_INGEST_KEY` from an authenticated terminal. Do not reuse the Gmail/camera password. The setup Mac stores the viewer and ingestion keys in Keychain under `ParcelSentinel viewer` and `ParcelSentinel ingestion`, with the production origin as the account name.
+2. Configure `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, and the Google web client as documented in `GOOGLE_SIGNIN.md`; retain the existing `CAMERA_INGEST_KEY`. The setup Mac stores the ingestion key in Keychain under `ParcelSentinel ingestion`, with the production origin as account. The retired viewer key is no longer consumed.
 3. The account owner must review and accept the [Meta license and acceptable-use requirements linked by Cloudflare](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). That page documents the initial `prompt: "agree"` request. The user explicitly approved these terms and the account acceptance request succeeded on October 23. Do not repeat acceptance for another account without authorization.
 4. Set `CAMERA_INGEST_ENABLED` and `CAMERA_AI_ENABLED` to `"true"` in `wrangler.jsonc` and deploy. Keeping this in source prevents a future build from unexpectedly reverting dashboard flags. No credentials belong in that file.
 5. Run one received clip through the bridge and verify **both** original playback and a real generated report before enabling ongoing polling. This check is complete; all five slots are now occupied, including four direct Gmail imports.
@@ -85,8 +85,10 @@ Deletion and master generation require a viewer session and a same-origin reques
 
 | Route | Authorization | Behavior |
 | --- | --- | --- |
-| POST `/api/live/session` | Same-origin request + viewer key | Eight-hour viewer cookie |
-| DELETE `/api/live/session` | Same-origin request | Clears browser cookie |
+| GET `/api/auth/config` | Public | Client ID + browser-bound sign-in challenge |
+| POST `/api/auth/google` | Same-origin + signed Google ID token/challenge | Exact allowed account; seven-day session |
+| POST `/api/auth/logout` | Same-origin | Clears website session |
+| `/api/live/session` | None | Retired; returns 410 |
 | GET `/api/live/status` | Viewer cookie or bridge bearer | Budget and activation state |
 | GET `/api/live/events` | Viewer cookie | Up to five event records/reports |
 | GET/HEAD `/api/live/events/:id/video` | Viewer cookie | Original MP4, supports one byte range |
@@ -110,6 +112,6 @@ Report states: `pending`, `ready`, `failed`, `not_configured`. An interrupted pr
 - The first inference returned prose instead of the requested JSON. Its saved summary was recovered without another inference call; its unreliable frame-by-frame claims were discarded. Later prompts request a short paragraph with a 200-token output ceiling (the first request used 600). Three Gmail imports returned ready reports with this prompt. These are real model outputs, still unreviewed and not a visual-accuracy benchmark.
 - Keychain credential retrieval and read-only Gmail ingestion succeeded. The subsequent polling cycle collected the fifth event and exited at the cap. When the cap is reached the bridge exits, and additional clips are not uploaded. Existing reports remain available.
 
-Run `npm run test:camera`, `npm run test:bridge`, syntax checks, the existing demo smoke test (or supported browser-tool equivalent), and `npm exec wrangler deploy -- --dry-run`. Local Wrangler AI bindings can call the real service even in local mode; keep `CAMERA_AI_ENABLED=false` unless explicitly running a real inference test.
+Run `npm run test:auth`, `npm run test:camera`, `npm run test:bridge`, syntax checks, the existing demo smoke test (or supported browser-tool equivalent), and `npm exec wrangler deploy -- --dry-run`. Local Wrangler AI bindings can call the real service even in local mode; keep `CAMERA_AI_ENABLED=false` unless explicitly running a real inference test.
 
 References: [Workers AI model](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/), [free AI allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
