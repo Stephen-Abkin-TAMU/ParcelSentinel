@@ -163,3 +163,15 @@ This verifies the prototype interaction and package compatibility, not productio
 ## Brief action reports — October 23 evening
 
 The user superseded the long-paragraph direction: report general actions and recognizable surroundings, with no parcel assumption. See CAMERA_PILOT.md for upright 30-second sampling, bounded prose, and digest-matched reanalysis. UI layout and authentication remain unchanged.
+
+## Sign-in illustration — October 23
+
+The user requested a parcel/shield image to the right of the Google sign-in form. A transparent kraft-and-forest-green illustration sits directly on the page canvas, without a card. The two-column layout collapses below 761px and hides the decorative image. Authentication and dashboard behavior stay unchanged. The Worker permits only `/assets/parcel-shield.png` publicly, leaving other assets session-protected.
+
+Asset: `public/assets/parcel-shield.png` (1254×1254 transparent PNG). Created using the built-in image generation tool from the user's supplied box/shield reference.
+
+Generation prompt:
+
+> Use case: style-transfer. Create a website illustration based on the attached cardboard shipping box with a protective shield. Preserve the recognizable single tan parcel behind a shield at its lower-left, but simplify the dated glossy clip-art into a restrained, softly dimensional editorial illustration for ParcelSentinel's sign-in page. Warm muted kraft cardboard, dark forest-green shield (#235c45) with a thin pale sage edge; subtle cardboard texture and natural shading, no bright blue or metallic chrome. Box closed with a single strip of packing tape, simple visible folds. No words, letters, logos, labels, badges, extra props, glow or decorative background. Transparent background, centered isolated composition with modest transparent margins, square canvas. This is a supporting illustration displayed about 340px wide on the RIGHT of a calm pale green (#f8faf7) sign-in page; do not generate the page, only the box-and-shield asset.
+
+Validation: all 33 auth/camera/bridge checks, JavaScript syntax checks, diff checks, and Wrangler deployment dry run passed. Supported browser checks substituted for the CDP harness: production sign-in rendered the illustration and real Google button; 390px and 768px layouts had no horizontal overflow; the illustration hides at 390px; keyboard Tab reaches the Google button. Desktop screenshot is saved locally in the ignored camera-pilot QA directory.

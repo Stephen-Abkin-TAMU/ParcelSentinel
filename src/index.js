@@ -15,7 +15,7 @@ export default {
     if (url.pathname === '/live' || url.pathname === '/live/' || url.pathname === '/live/index.html') {
       return new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } });
     }
-    const publicPaths = new Set(['/', '/index.html', '/favicon.svg', '/live/app.js', '/live/styles.css']);
+    const publicPaths = new Set(['/', '/index.html', '/favicon.svg', '/live/app.js', '/live/styles.css', '/assets/parcel-shield.png']);
     if (!publicPaths.has(url.pathname) && !await session(request, env)) {
       if (url.pathname.startsWith('/api/')) return Response.json({ error: 'Sign in with Google.' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
       return new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } });

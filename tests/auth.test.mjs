@@ -42,11 +42,12 @@ test('sign-in fails closed without configuration, a challenge, same origin, or a
 });
 test('sample walkthrough and assets require the same Google session; old live URL redirects to main',async()=>{
   const cookie=(await issueSession({email:ALLOWED_EMAIL,sub:'google-user'},env,origin)).split(';')[0];
-  for(const path of ['/demo/','/demo/index.html','/app.js','/demo-data.js','/styles.css']) {
+  for(const path of ['/demo/','/demo/index.html','/app.js','/demo-data.js','/styles.css','/assets/private-video.mp4']) {
     const denied=await worker.fetch(new Request(origin+path),env); assert.equal(denied.status,302); assert.equal(denied.headers.get('Location'),'/');
     const allowed=await worker.fetch(new Request(origin+path,{headers:{Cookie:cookie}}),env); assert.equal(allowed.status,200); assert.equal(allowed.headers.get('Cache-Control'),'private, no-store');
   }
   assert.equal((await worker.fetch(new Request(origin),env)).status,200);
+  assert.equal((await worker.fetch(new Request(origin+'/assets/parcel-shield.png'),env)).status,200);
   assert.equal((await worker.fetch(new Request(origin+'/live/'),env)).headers.get('Location'),'/');
   assert.equal((await worker.fetch(new Request(origin+'/api/secret-check'),env)).status,401);
 });
