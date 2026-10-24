@@ -66,3 +66,7 @@ All 28 automated checks passed: four authentication, twenty camera, and four rea
 ### Detailed report presentation — October 23, 2026
 
 The new paragraph style expands event output to 450 tokens and master output to 700 tokens; daily call counts and retention stay unchanged. The master formatter now preserves up to eight complete sentences and 220 words, removes list numbering, and still drops duplicate/truncated tails. All 28 automated checks pass, including a six-sentence report over the former word limit and numbered-response cleanup. Syntax, whitespace, and deployment dry run pass. Supported browser checks replace the CDP harness: the longer paragraph fits a 390-pixel frame, and neither the sidebar nor the empty library offers the sample walkthrough. Demo files and the protected route remain intact.
+
+### Video preview posters — October 23, 2026
+
+The dashboard derives a JPEG poster from the first image tile in each existing private contact sheet, excluding its timestamp strip. Posters cover old and new clips without re-upload, extra storage, or inference. The original video remains paused at zero until Play. All 28 existing checks, JavaScript syntax, whitespace, and deployment dry run pass. Supported browser control replaces CDP verification: a labeled six-color fixture displays only its first image tile before playback, including at mobile width.
