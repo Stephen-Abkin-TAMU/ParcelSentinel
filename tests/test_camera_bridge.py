@@ -53,6 +53,35 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(any(c[-1] == '(BODY.PEEK[])' for c in commands))
         self.assertTrue(all(c[0] in ('select', 'search', 'fetch') for c in commands))
 
+    def test_import_continues_past_five_and_past_unfinished_reports(self):
+        raw = {str(n).encode(): camera_mail(subject=f'Person Detected from Front Door at 2026/10/23 17:26:{n:02}') for n in range(1, 9)}
+        operations=[]
+        class Inbox:
+            def __init__(self,*a,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def login(self,*a):pass
+            def select(self,folder,readonly=False):
+                self_readonly=readonly
+                assert self_readonly
+                return 'OK',[b'8']
+            def response(self,*a):return 'UIDVALIDITY',[b'123']
+            def uid(self,command,*args):
+                operations.append((command,*args))
+                if command=='search':return 'OK',[b'1 2 3 4 5 6 7 8']
+                if args[-1]=='(RFC822.SIZE)':return 'OK',[b'1 (RFC822.SIZE 1000)']
+                if args[-1]=='(BODY.PEEK[])':return 'OK',[(b'body',raw[args[0]])]
+                raise AssertionError('Mailbox mutation')
+        args=SimpleNamespace(email='csce483gate@gmail.com',timezone='America/Chicago',since='23-Oct-2026',dry_run=False)
+        with sqlite3.connect(':memory:') as state:
+            state.execute('CREATE TABLE processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER)')
+            with patch.object(bridge.imaplib,'IMAP4_SSL',Inbox), patch.object(bridge,'process',return_value={'id':'test','reportStatus':'queued'}) as process:
+                self.assertTrue(bridge.poll_inbox(args,'test','test',state))
+                self.assertEqual(process.call_count,8)
+                self.assertTrue(bridge.poll_inbox(args,'test','test',state))
+                self.assertEqual(process.call_count,8)
+        self.assertTrue(all(op[0] in ('search','fetch') for op in operations))
+
     def test_no_credential_redirect(self):
         self.assertIsNone(bridge.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://other.example'))
 

@@ -4,7 +4,7 @@ Read `PROJECT_CONTEXT.md` first, especially its **Current agreed milestone**. It
 
 ## Current scope
 
-The main site at `/` is a Google-authenticated camera dashboard restricted to csce483gate@gmail.com. The fictional professor walkthrough at `/demo/` uses that same session; no demo password or workspace-key login remains. `/live/` redirects to `/`. Read `docs/GOOGLE_SIGNIN.md` for the authentication contract. The camera pilot accepts up to five real Reolink events and prepares sampled-frame AI reports. Read `docs/CAMERA_PILOT.md` for activation and validation status; implemented code does not mean production ingestion or AI is enabled. Never put private video behind only the demo login.
+The main site at `/` is a Google-authenticated camera dashboard restricted to csce483gate@gmail.com. The fictional professor walkthrough at `/demo/` uses that same session; no demo password or workspace-key login remains. `/live/` redirects to `/`. Read `docs/GOOGLE_SIGNIN.md` for the authentication contract. The camera archive retains clips until user deletion, bounded by available storage. Only the master report uses the latest five; daily AI allowances are separate from storage. Read `docs/CAMERA_PILOT.md` for activation and validation status; implemented code does not mean production ingestion or AI is enabled. Never put private video behind only the demo login.
 
 ## Frontend design direction
 
