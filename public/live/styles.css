@@ -149,12 +149,7 @@ video { width: 100%; display: block; aspect-ratio: 16 / 9; background: #15271f; 
 #google-signin { min-height: 44px; }
 #signin-status { font-size: 13px; color: var(--muted); }
 #signin-status:empty { display: none; }
-.login-account { padding-top: 24px; margin-top: 28px; border-top: 1px solid var(--line); }
-.login-account span, .login-account strong { display: block; font-size: 12px; }
-.login-account span { color: var(--muted); margin-bottom: 6px; }
-.login-account strong { font-weight: 500; }
-.login-panel > .muted { margin-top: 16px; font-size: 12px; }
-.login-footer { font-size: 12px; color: var(--muted); margin: 0; }
+.login-footer { font-size: 12px; color: var(--muted); margin: 28px 0 0; padding-top: 24px; border-top: 1px solid var(--line); }
 .login-footer span { margin: 0 8px; }
 body:not(.signed-in) #message { margin: 20px; }
 dialog { max-width: 500px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 10px; padding: 28px; color: var(--ink); background: var(--paper); }
