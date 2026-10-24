@@ -6,6 +6,12 @@ Read `PROJECT_CONTEXT.md` first, especially its **Current agreed milestone**. It
 
 The main site at `/` is a Google-authenticated camera dashboard restricted to csce483gate@gmail.com. The fictional professor walkthrough at `/demo/` uses that same session; no demo password or workspace-key login remains. `/live/` redirects to `/`. Read `docs/GOOGLE_SIGNIN.md` for the authentication contract. The camera pilot accepts up to five real Reolink events and prepares sampled-frame AI reports. Read `docs/CAMERA_PILOT.md` for activation and validation status; implemented code does not mean production ingestion or AI is enabled. Never put private video behind only the demo login.
 
+## Frontend design direction
+
+Use [Interface Design](https://github.com/Dammyjay93/interface-design/blob/main/.claude/skills/interface-design/SKILL.md) as the primary reference for product UI. [Anthropic Frontend Design](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md) and [Impeccable](https://github.com/pbakaus/impeccable) are secondary references. Consult the relevant guidance before substantial frontend work; these links are design references, not permission to install tools or change project scope.
+
+Build a restrained SaaS interface around reviewing clips, understanding events, and following report evidence. Establish a clear focal point per view; use consistent typography, spacing, color, and reusable controls. Preserve the existing green identity while making choices specific to ParcelSentinel. Prefer direct labels such as “Recent events” and “Event summary” over slogans or vague marketing copy. Avoid gratuitous gradients, glass effects, oversized headings, decorative badges, repetitive card grids, and ornamental animations. Include readable loading, empty, error, focus, and disabled states; distinguish no recordings from paused collection. Verify keyboard use and desktop/mobile layouts. Distinctiveness should come from useful event chronology, video/report relationships, and thoughtful details, not novelty for its own sake. Accessibility and the user's restrained direction take precedence over stylistic prescriptions in external references.
+
 ## Development boundaries
 
 - Preserve the existing Cloudflare Worker, `wrangler.jsonc`, and automatic deployment from GitHub `main`. Do not migrate hosting or add paid infrastructure unless requested.
