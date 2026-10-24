@@ -70,3 +70,5 @@ The new paragraph style expands event output to 450 tokens and master output to 
 ### Video preview posters — October 23, 2026
 
 The dashboard derives a JPEG poster from the first image tile in each existing private contact sheet, excluding its timestamp strip. Posters cover old and new clips without re-upload, extra storage, or inference. The original video remains paused at zero until Play. All 28 existing checks, JavaScript syntax, whitespace, and deployment dry run pass. Supported browser control replaces CDP verification: a labeled six-color fixture displays only its first image tile before playback, including at mobile width.
+
+Preview verification also found that contact sheets carry a separate analysis rotation. Posters trim the bridge's green padding and undo that saved rotation so they match original playback orientation. A rotated, letterboxed fixture was checked upright before playback at mobile width; no original media is changed.

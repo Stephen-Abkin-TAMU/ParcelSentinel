@@ -21,7 +21,7 @@ async function api(path, options) {
   if (!response.ok) { if (response.status === 401) { loggedIn(false); prepareSignIn(); } const error = new Error(body.error || 'The workspace could not be reached.'); error.status = response.status; throw error; }
   return body;
 }
-function setVideoPreview(video, framesUrl) {
+function setVideoPreview(video, framesUrl, rotation = 0) {
   // Existing private contact sheets also cover clips imported before thumbnails.
   // Each bridge tile is 480 x 332: 300 image pixels and a 32px timestamp strip.
   const image = new Image();
@@ -33,7 +33,26 @@ function setVideoPreview(video, framesUrl) {
     const context = canvas.getContext('2d');
     if (!context) { video.poster = framesUrl; return; }
     context.drawImage(image, 0, 0, width, height, 0, 0, width, height);
-    video.poster = canvas.toDataURL('image/jpeg', 0.9);
+    // Remove the bridge's green letterboxing before undoing its analysis rotation.
+    const pixels = context.getImageData(0, 0, width, height).data;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (Math.max(Math.abs(pixels[at] - 21), Math.abs(pixels[at + 1] - 42), Math.abs(pixels[at + 2] - 36)) <= 24) continue;
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    if (right < left) { left = 0; top = 0; right = width - 1; bottom = height - 1; }
+    const cropWidth = right - left + 1, cropHeight = bottom - top + 1;
+    const poster = document.createElement('canvas');
+    const sideways = rotation === 90 || rotation === 270;
+    poster.width = sideways ? cropHeight : cropWidth;
+    poster.height = sideways ? cropWidth : cropHeight;
+    const drawing = poster.getContext('2d');
+    if (!drawing) { video.poster = canvas.toDataURL('image/jpeg', 0.9); return; }
+    drawing.translate(poster.width / 2, poster.height / 2);
+    drawing.rotate(-rotation * Math.PI / 180);
+    drawing.drawImage(canvas, left, top, cropWidth, cropHeight, -cropWidth / 2, -cropHeight / 2, cropWidth, cropHeight);
+    video.poster = poster.toDataURL('image/jpeg', 0.9);
   };
   // If preview loading fails, native playback remains available.
   image.src = framesUrl;
@@ -55,7 +74,7 @@ function render(event) {
   get('video').src = `/api/live/events/${event.id}/video`;
   const framesUrl = `/api/live/events/${event.id}/frames`;
   get('.frames').src = framesUrl;
-  setVideoPreview(get('video'), framesUrl);
+  setVideoPreview(get('video'), framesUrl, event.rotationDegrees || 0);
   get('.duration').textContent = `Original clip · ${event.durationSeconds.toFixed(1)} seconds · ${(event.bytes / 1024 / 1024).toFixed(1)} MB`;
   const statuses = { queued: 'Video saved. Its report is queued for the next available AI allowance while the bridge is running.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
   const report = event.reportStatus === 'ready' ? event.report : null;
