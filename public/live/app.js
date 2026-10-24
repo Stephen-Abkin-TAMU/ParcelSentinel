@@ -225,7 +225,7 @@ async function prepareSignIn() {
       } catch(error) { $('#signin-status').textContent = error.message; $('#retry-signin').hidden = false; }
     }});
     $('#google-signin').replaceChildren();
-    google.accounts.id.renderButton($('#google-signin'), {theme:'outline',size:'large',shape:'pill',text:'continue_with',width:280});
+    google.accounts.id.renderButton($('#google-signin'), {theme:'outline',size:'large',shape:'pill',text:'continue_with',width:Math.min(280, $('#google-signin').clientWidth)});
     $('#signin-status').textContent = '';
   } catch(error) { $('#signin-status').textContent = error.message; $('#retry-signin').hidden = false; }
   finally { signInLoading = false; }
