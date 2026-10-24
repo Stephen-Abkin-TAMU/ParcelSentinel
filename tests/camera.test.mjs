@@ -272,10 +272,12 @@ const reanalyze = async (env, n = 0, meta = metadata) => {
   return new Request(base + '/api/live/reports/reanalyze', { method: 'POST', headers: original.headers, body: await original.blob() });
 };
 test('concise actions retain gestures and setting, remove boilerplate, and reject sample narration', () => {
-  assert.equal(conciseActivity('The image shows a person raising one hand in a room with tables and chairs.\n\nNote: This was captured by a camera.'), 'A person raising one hand in a room with tables and chairs.');
+  assert.equal(conciseActivity('The image shows a person raising one hand in a room with tables and chairs.\n\nNote: This was captured by a camera.'), 'A person is raising one hand in a room with tables and chairs.');
   assert.equal(conciseActivity('A person raises one hand near a table. A person raises one hand near a table. Another person remains seated. An unfinished'), 'A person raises one hand near a table. Another person remains seated.');
   assert.throws(() => conciseActivity('In the first sample, a person picks up a parcel. In the second sample, they leave.'));
   assert.throws(() => conciseActivity('words '.repeat(100)));
+  assert.equal(conciseActivity('A series of security footage frames, capturing a person sitting at a desk.'), 'A person is sitting at a desk.');
+  assert.equal(conciseActivity('A series of security footage stills taken from inside what appears to be an office building, with no discernible actions taking place.'), 'No clear action is visible inside what appears to be an office building.');
 });
 test('event inference carries exact image bytes and general action instructions', async () => {
   const {env} = setup({AI: {async run(model, input) {
