@@ -11,6 +11,8 @@ let deleting = false;
 let events = [];
 let signInLoading = false;
 let googleScript;
+let nextCursor = null;
+let totalStored = 0;
 function message(text) { $('#message').textContent = text; }
 function loggedIn(value) { document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
 async function api(path, options) {
@@ -36,7 +38,7 @@ function render(event) {
   get('video').src = `/api/live/events/${event.id}/video`;
   get('.frames').src = `/api/live/events/${event.id}/frames`;
   get('.duration').textContent = `Original clip · ${event.durationSeconds.toFixed(1)} seconds · ${(event.bytes / 1024 / 1024).toFixed(1)} MB`;
-  const statuses = { pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
+  const statuses = { queued: 'Video saved. Its report is queued for the next available AI allowance while the bridge is running.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
   const report = event.reportStatus === 'ready' ? event.report : null;
   get('.summary').textContent = report?.summary || statuses[event.reportStatus] || 'Report unavailable.';
   if (report) {
@@ -76,7 +78,7 @@ function renderMaster(data) {
   button.disabled = masterBusy || !data.enabled || !ready || !data.remaining || ['ready', 'pending', 'failed'].includes(data.status);
   $('#download-master').hidden = data.status !== 'ready';
   $('#master-evidence').hidden = !data.sources.length;
-  $('#master-provenance').textContent = data.status === 'ready' ? `${data.provenance} · AI synthesis, not yet reviewed · Generated ${new Date(data.generatedAt).toLocaleString()}` : !data.enabled ? 'AI reporting is paused.' : !data.remaining ? 'The pilot master-report limit has been reached.' : '';
+  $('#master-provenance').textContent = data.status === 'ready' ? `${data.provenance} · AI synthesis, not yet reviewed · Generated ${new Date(data.generatedAt).toLocaleString()}` : !data.enabled ? 'AI reporting is paused.' : !data.remaining ? 'Today’s master-report allowance is used. It resets at 00:00 UTC.' : '';
 }
 $('#generate-master').addEventListener('click', async () => {
   const startedAtRevision = revision;
@@ -103,7 +105,7 @@ $('#confirm-delete').addEventListener('click', async () => {
     // Clear locally cached text immediately, before the follow-up network refresh.
     masterData = null; $('#master-summary').textContent = 'The clip was deleted. Generate an updated master report.';
     $('#master-sources').replaceChildren(); $('#master-provenance').textContent = ''; $('#download-master').hidden = true;
-    await refresh(); message('Clip and website report deleted. Gmail and Mac copies are unchanged.');
+    await refresh(); message('Clip deleted and storage freed. Gmail and Mac copies are unchanged.');
   } catch (error) { $('#delete-error').textContent = error.message; }
   finally { deleting = false; $('#confirm-delete').disabled = false; $('#cancel-delete').disabled = false; }
 });
@@ -117,22 +119,26 @@ async function refresh(quiet = false) {
     if (startedAtRevision !== revision) return;
     loggedIn(true);
     $('#library-error').hidden = true;
-    events = data.events;
-    $('#saved-count').textContent = events.length;
-    $('#nav-count').textContent = events.length;
-    $('#report-count').textContent = events.filter(e => e.reportStatus === 'ready').length;
+    const desired = Math.max(50, events.length);
+    while (data.nextCursor && data.events.length < desired) {
+      const more = await api(`events?cursor=${encodeURIComponent(data.nextCursor)}`);
+      data.events.push(...more.events); data.nextCursor = more.nextCursor;
+    }
+    if (startedAtRevision !== revision) return;
+    events = data.events; nextCursor = data.nextCursor; totalStored = status.stored;
+    $('#saved-count').textContent = totalStored;
+    $('#nav-count').textContent = totalStored;
+    $('#report-count').textContent = status.reports;
     $('#latest-event').textContent = events.length ? new Date(events[0].timestamp).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '—';
-    $('#budget').textContent = `${status.stored ?? data.events.length} ${(status.stored ?? data.events.length) === 1 ? 'video' : 'videos'} stored · ${status.accepted} of ${status.limit} pilot slots used · ${status.remaining} ${status.remaining === 1 ? 'slot' : 'slots'} remaining · Collection ${!status.remaining ? 'paused at the pilot limit' : status.ingestionEnabled ? 'enabled while the bridge is running' : 'paused'}`;
-    const capped = status.remaining === 0;
-    const paused = capped || !status.ingestionEnabled;
+    const storageFull = status.storageBlocked;
+    const paused = storageFull || !status.ingestionEnabled;
+    const storageMB = (status.storageBytes / 1e6).toFixed(1);
+    $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB reserved storage · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
     $('.collection-strip').dataset.state = paused ? 'paused' : 'enabled';
     $('#collection-state').textContent = paused ? 'Uploads paused' : 'Uploads enabled';
-    $('#collection-description').textContent = capped ? `${status.accepted} of ${status.limit} pilot slots used` : status.ingestionEnabled ? 'Requires the camera bridge to be running' : 'Collection is turned off';
+    $('#collection-description').textContent = storageFull ? 'Delete clips to free storage' : !status.ingestionEnabled ? 'Collection is turned off' : status.aiRemaining === 0 ? 'Clips are saved; AI reports wait for the daily reset' : `${totalStored} saved · ${storageMB} MB used · Bridge must be running`;
     $('#empty-library').hidden = events.length > 0;
-    $('#empty-description').textContent = capped
-      ? 'The five-video pilot is complete. New uploads are paused, and deleting clips does not reopen a processing slot.'
-      : !status.ingestionEnabled ? 'Collection is paused. New clips will appear here once collection is enabled and the camera bridge is running.'
-      : 'Person-detection clips will appear here when the camera sends an alert and the camera bridge is running.';
+    $('#empty-description').textContent = !status.ingestionEnabled ? 'Collection is paused. New clips will appear once collection is enabled and the camera bridge is running.' : 'New person-detection clips appear here while the camera bridge is running. Videos stay until you delete them.';
     if (!masterBusy) renderMaster(master);
     // Avoid resetting a playing video on automatic refresh.
     const playing = [...document.querySelectorAll('video')].some(v => !v.paused);
@@ -201,9 +207,26 @@ function applyView() {
     if(!card.hidden) shown++;
   }
   $('#no-results').hidden = !query || shown > 0;
+  $('#library-pages').hidden = view !== 'videos' || !events.length;
+  $('#page-count').textContent = `Showing ${events.length} of ${totalStored} saved videos${query ? ' · Search covers loaded videos' : ''}`;
+  $('#load-more').hidden = !nextCursor;
 }
 $('#retry-signin').addEventListener('click', prepareSignIn);
 $('#event-search').addEventListener('input', applyView);
+$('#load-more').addEventListener('click', async () => {
+  if (!nextCursor || loading) return;
+  loading = true; $('#load-more').disabled = true;
+  const startedAtRevision = revision;
+  try {
+    const data = await api(`events?cursor=${encodeURIComponent(nextCursor)}`);
+    if (startedAtRevision !== revision) return;
+    const known = new Set(events.map(e => e.id));
+    const extra = data.events.filter(e => !known.has(e.id));
+    events.push(...extra); nextCursor = data.nextCursor;
+    $('#events').append(...extra.map(render)); renderedEvents = JSON.stringify(events); applyView();
+  } catch(error) { message(error.message); }
+  finally { loading = false; $('#load-more').disabled = false; }
+});
 $('#clear-search').addEventListener('click', () => { $('#event-search').value = ''; applyView(); $('#event-search').focus(); });
 window.addEventListener('hashchange', () => { $('#event-search').value=''; applyView(); if(location.hash.startsWith('#event-')) document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'}); else window.scrollTo(0,0); });
 $('#logout').addEventListener('click', async () => {

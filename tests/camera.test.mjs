@@ -9,7 +9,7 @@ class MemoryStorage {
   async get(key) { return structuredClone(Array.isArray(key) ? new Map(key.map(k => [k, this.map.get(k)])) : this.map.get(key)); }
   async delete(key) { for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k); }
   async put(key, value) { this.map.set(key, structuredClone(value)); }
-  async list({ prefix, limit }) { return new Map([...this.map].filter(([k]) => k.startsWith(prefix)).slice(0, limit)); }
+  async list({ prefix, limit, startAfter }) { return new Map([...this.map].filter(([k]) => k.startsWith(prefix) && (!startAfter || k > startAfter)).sort(([a],[b]) => a.localeCompare(b)).slice(0, limit)); }
   transaction(fn) { const result = this.tail.then(() => fn(this)); this.tail = result.catch(() => {}); return result; }
 }
 const base = 'https://camera.example';
@@ -64,13 +64,13 @@ test('bridge credentials cannot view clips and viewer cookies cannot upload', as
   assert.equal((await cameraRoute(new Request(base + '/api/live/events', { headers: { Authorization: `Bearer ${env.CAMERA_INGEST_KEY}` } }), env)).status, 401);
   env.CAMERA_INGEST_ENABLED = 'false'; assert.equal((await cameraRoute(upload(env), env)).status, 503); assert.equal(calls(), 0);
 });
-test('concurrent uploads honor the five-event cap; duplicate bytes never trigger another AI call', async () => {
+test('more than five concurrent uploads are retained; duplicate bytes never trigger another AI call', async () => {
   const { env, calls, storage } = setup();
   const responses = await Promise.all(Array.from({ length: 8 }, (_, n) => cameraRoute(upload(env, n), env)));
-  assert.equal(responses.filter(r => r.status === 201).length, 5); assert.equal(responses.filter(r => r.status === 429).length, 3);
-  assert.equal(calls(), 5); assert.equal(await storage.get('count'), 5);
+  assert.equal(responses.filter(r => r.status === 201).length, 8);
+  assert.equal(calls(), 8); assert.equal(await storage.get('count'), 8);
   const duplicate = await cameraRoute(upload(env, 0, { ...metadata, timestamp: '2026-10-24T00:00:00Z' }), env);
-  assert.equal(duplicate.status, 200); assert.equal((await duplicate.json()).duplicate, true); assert.equal(calls(), 5);
+  assert.equal(duplicate.status, 200); assert.equal((await duplicate.json()).duplicate, true); assert.equal(calls(), 8);
 });
 test('private media supports byte ranges across stored chunks, suffixes, and HEAD', async () => {
   const { env } = setup();
@@ -98,7 +98,7 @@ test('invalid evidence is rejected before storage or inference', async () => {
   assert.throws(() => parseReport('not json', metadata.frameSeconds));
   assert.equal(validateMetadata({ ...metadata, sensorState: 'Locked' }).sensorState, 'Unavailable');
   assert.equal(parseReport(JSON.stringify(report), metadata.frameSeconds).reviewed, false);
-  assert.equal(LIMITS.events, 5);
+  assert.equal(LIMITS.events, undefined);
 });
 test('prose summaries are bounded; recovery preserves the budget and makes no new AI call', async () => {
   const { env, storage, calls } = setup();
@@ -130,7 +130,7 @@ test('deletion requires viewer + same origin, removes media and master, preserve
   assert.equal((await cameraRoute(getPrivate(`events/${id}/video`, cookie), env)).status, 404);
   assert.equal((await cameraRoute(getPrivate(`events/${id}/frames`, cookie), env)).status, 404);
   assert.equal((await (await cameraRoute(upload(env), env)).json()).deleted, true); assert.equal(calls(), 1);
-  const status = await (await cameraRoute(getPrivate('status', cookie), env)).json(); assert.equal(status.stored, 0); assert.equal(status.remaining, 4);
+  const status = await (await cameraRoute(getPrivate('status', cookie), env)).json(); assert.equal(status.stored, 0); assert.equal(status.aiRemaining, LIMITS.eventCalls - 1); assert.equal(status.storageBytes, 0);
   assert.equal((await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env)).status, 204);
 });
 test('deletion during event inference cannot resurrect the event', async () => {
@@ -155,15 +155,15 @@ test('master summarizes latest five chronologically, authenticates, caches, and 
   await Promise.all([cameraRoute(mutate('master', cookie), env), cameraRoute(mutate('master', cookie), env)]);
   const data = await (await cameraRoute(getPrivate('master', cookie), env)).json(); assert.equal(data.status, 'ready'); assert.equal(modelCalls, 1);
   await cameraRoute(mutate('master', cookie), env); assert.equal(modelCalls, 1);
-  assert.equal(await storage.get('master-count'), 1);
+  assert.equal((await storage.get('master-budget')).used, 1);
 });
-test('master failure is not retried and the lifetime master budget cannot be exceeded', async () => {
+test('master failure is not retried and the daily master budget cannot be exceeded', async () => {
   let calls = 0; const { env, storage } = setup({ AI: { async run() { calls++; throw new Error('secret-provider-error'); } } });
   const cookie = await signIn(env);
-  await storage.put('event:a', { ...metadata, id: 'a'.repeat(64), reportStatus: 'ready', report });
+  await storage.put(`event:${'a'.repeat(64)}`, { ...metadata, id: 'a'.repeat(64), reportStatus: 'ready', report });
   const data = await (await cameraRoute(mutate('master', cookie), env)).json(); assert.equal(data.status, 'failed'); assert.ok(!JSON.stringify(data).includes('secret-provider-error'));
   await cameraRoute(mutate('master', cookie), env); assert.equal(calls, 1);
-  await storage.delete('master'); await storage.put('master-count', LIMITS.masterCalls);
+  await storage.delete('master'); await storage.put('master-budget', {day:new Date().toISOString().slice(0,10),used:LIMITS.masterCalls});
   assert.equal((await cameraRoute(mutate('master', cookie), env)).status, 429); assert.equal(calls, 1);
 });
 test('deleting a source while master inference runs discards its output', async () => {
@@ -213,4 +213,53 @@ test('editing a deleted event cannot restore it or consume inference budget', as
   await cameraRoute(mutate(`events/${id}`, cookie, 'DELETE'), env);
   assert.equal((await cameraRoute(editRequest(id, cookie, 'A person sits at a desk.'), env)).status, 404);
   assert.equal(await storage.get(`event:${id}`), undefined); assert.equal(calls(), 0);
+});
+
+
+test('archive pagination retains all clips while master sources use only the latest five', async () => {
+  const {env,storage}=setup();
+  for(let n=0;n<123;n++) {
+    const id=n.toString(16).padStart(64,'0');
+    await storage.put(`event:${id}`,{...metadata,id,timestamp:new Date(Date.UTC(2026,9,23,0,n)).toISOString(),reportStatus:'ready',report,reportDraft:'private diagnostic'});
+  }
+  const cookie=await signIn(env); const seen=[]; let cursor=null;
+  do {
+    const page=await (await cameraRoute(getPrivate('events'+(cursor?'?cursor='+encodeURIComponent(cursor):''),cookie),env)).json();
+    assert.ok(page.events.length<=50); assert.ok(page.events.every(e=>!('reportDraft' in e)));
+    seen.push(...page.events); cursor=page.nextCursor;
+  } while(cursor);
+  assert.equal(seen.length,123); assert.equal(new Set(seen.map(e=>e.id)).size,123);
+  assert.ok(seen.every((e,n)=>!n||e.timestamp<=seen[n-1].timestamp));
+  const master=await (await cameraRoute(getPrivate('master',cookie),env)).json();
+  assert.deepEqual(master.sources.map(e=>e.id),seen.slice(0,5).reverse().map(e=>e.id));
+  const status=await (await cameraRoute(getPrivate('status',cookie),env)).json(); assert.equal(status.stored,123);
+});
+test('daily AI allowance queues reports without blocking storage and resumes after reset', async () => {
+  const {env,storage,calls}=setup();
+  await storage.put('event-budget',{day:new Date().toISOString().slice(0,10),used:LIMITS.eventCalls-2});
+  const responses=await Promise.all(Array.from({length:7},(_,n)=>cameraRoute(upload(env,n),env)));
+  assert.ok(responses.every(r=>r.status===201)); assert.equal(calls(),2);
+  const cookie=await signIn(env);
+  let status=await (await cameraRoute(getPrivate('status',cookie),env)).json();
+  assert.equal(status.stored,7); assert.equal(status.queued,5); assert.equal(status.aiRemaining,0);
+  const process=()=>cameraRoute(new Request(base+'/api/live/reports/process',{method:'POST',headers:{Authorization:`Bearer ${env.CAMERA_INGEST_KEY}`}}),env);
+  assert.equal((await (await process()).json()).processed,false); assert.equal(calls(),2);
+  await storage.put('event-budget',{day:'2000-01-01',used:LIMITS.eventCalls});
+  await Promise.all([process(),process(),process()]);
+  status=await (await cameraRoute(getPrivate('status',cookie),env)).json();
+  assert.ok(status.aiUsed >= 1 && status.aiUsed <= 3); assert.equal(status.queued,5-status.aiUsed); assert.equal(status.reports,2+status.aiUsed); assert.equal(calls(),2+status.aiUsed);
+  assert.equal((await cameraRoute(mutate('reports/process',cookie),env)).status,401);
+});
+test('storage exhaustion never evicts clips and deletion releases the reserved bytes', async () => {
+  const {env,storage,calls}=setup(); const cookie=await signIn(env);
+  const {id}=await (await cameraRoute(upload(env),env)).json();
+  const archive=await storage.get('archive'); const originalBytes=archive.bytes;
+  await storage.put('archive',{...archive,bytes:LIMITS.storageBytes});
+  const denied=await cameraRoute(upload(env,2),env);
+  assert.equal(denied.status,507); assert.equal((await denied.json()).code,'storage_full'); assert.equal(calls(),1);
+  assert.ok(await storage.get(`event:${id}`));
+  await cameraRoute(mutate(`events/${id}`,cookie,'DELETE'),env);
+  assert.equal((await storage.get('archive')).bytes,LIMITS.storageBytes-originalBytes);
+  assert.equal((await cameraRoute(upload(env,2),env)).status,201);
+  assert.equal((await (await cameraRoute(upload(env),env)).json()).deleted,true);
 });

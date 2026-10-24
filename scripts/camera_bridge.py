@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded, read-only Gmail → ParcelSentinel camera bridge. No mailbox writes."""
+"""Read-only Gmail → ParcelSentinel camera bridge. No mailbox writes."""
 import argparse
 import email
 import getpass
@@ -25,11 +25,10 @@ from zoneinfo import ZoneInfo
 VIDEO_LIMIT = 8 * 1024 * 1024
 RAW_LIMIT = 12 * 1024 * 1024
 IMAGE_LIMIT = 1024 * 1024
-PILOT_LIMIT = 5
 SUBJECT = re.compile(r'^Person Detected from (.{1,80}) at (\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})$')
 
 
-class PilotFull(Exception):
+class StorageFull(Exception):
     pass
 
 
@@ -131,8 +130,8 @@ def request_json(base, key, path, body=None, content_type=None):
         with build_opener(NoRedirect).open(request, timeout=180) as response:
             return json.load(response)
     except HTTPError as error:
-        if error.code == 429:
-            raise PilotFull('The five-event server cap has been reached.') from None
+        if error.code == 507:
+            raise StorageFull('Website storage is full. Waiting for you to delete clips; no existing clips were removed.') from None
         # Never print raw provider responses, which could include credentials.
         raise RuntimeError(f'Workspace returned HTTP {error.code}; check its configuration.') from None
 
@@ -172,16 +171,25 @@ def poll_inbox(args, password, key, state):
         status, data = inbox.uid('search', None, 'FROM', f'"{args.email}"', 'SUBJECT', '"Person Detected"', 'SINCE', args.since)
         if status != 'OK':
             raise RuntimeError('Could not search camera alerts')
-        # A bounded newest-first scan; this is a pilot, not an archive import.
-        for uid in reversed(data[0].split()[-50:]):
-            if state.execute('SELECT COUNT(*) FROM processed WHERE accepted=1').fetchone()[0] >= PILOT_LIMIT:
-                raise PilotFull('Local five-event cap reached.')
-            if not args.dry_run and request_json(args.url, key, 'status')['remaining'] <= 0:
-                raise PilotFull('Server five-event cap reached.')
+        # Scan matching UIDs oldest-first so a backlog cannot starve older alerts.
+        # The fingerprint table preserves existing deletion/dedup decisions.
+        validity = inbox.response('UIDVALIDITY')[1][0] if hasattr(inbox, 'response') else b'unknown'
+        checked = 0
+        state.execute('CREATE TABLE IF NOT EXISTS messages (mailbox TEXT, uid TEXT, PRIMARY KEY(mailbox, uid))')
+        for uid in data[0].split():
+            mailbox = args.email + ':' + (validity or b'unknown').decode()
+            uid_text = uid.decode()
+            if state.execute('SELECT 1 FROM messages WHERE mailbox=? AND uid=?', (mailbox, uid_text)).fetchone():
+                continue
+            if checked >= 50: break  # Continue the backlog on the next polling cycle.
+            checked += 1
             status, size_data = inbox.uid('fetch', uid, '(RFC822.SIZE)')
             size_text = b' '.join(item for item in size_data if isinstance(item, bytes))
             match = re.search(rb'RFC822.SIZE (\d+)', size_text)
-            if status != 'OK' or not match or int(match[1]) > RAW_LIMIT:
+            if status != 'OK' or not match:
+                continue
+            if int(match[1]) > RAW_LIMIT:
+                state.execute('INSERT OR IGNORE INTO messages VALUES (?,?)', (mailbox, uid_text)); state.commit()
                 continue
             status, content = inbox.uid('fetch', uid, '(BODY.PEEK[])')
             raw = next((item[1] for item in content if isinstance(item, tuple)), None)
@@ -189,18 +197,20 @@ def poll_inbox(args, password, key, state):
                 continue
             fingerprint = hashlib.sha256(raw).hexdigest()
             if state.execute('SELECT 1 FROM processed WHERE fingerprint=?', (fingerprint,)).fetchone():
+                state.execute('INSERT OR IGNORE INTO messages VALUES (?,?)', (mailbox, uid_text)); state.commit()
                 continue
             try:
                 metadata, video = parse_camera_email(raw, args.email, args.timezone)
                 result = process(metadata, video, args, key)
             except ValueError:
                 state.execute('INSERT OR IGNORE INTO processed VALUES (?,0)', (fingerprint,)); state.commit()
+                state.execute('INSERT OR IGNORE INTO messages VALUES (?,?)', (mailbox, uid_text)); state.commit()
                 print('Skipped a message that did not meet the camera attachment requirements.')
                 continue
             if not args.dry_run:
-                state.execute('INSERT OR IGNORE INTO processed VALUES (?,1)', (fingerprint,)); state.commit()
-            if args.dry_run or (not result.get('duplicate') and result.get('reportStatus') != 'ready'):
-                print('Stopped after this event; verify report configuration before consuming more pilot slots.')
+                state.execute('INSERT OR IGNORE INTO processed VALUES (?,1)', (fingerprint,))
+                state.execute('INSERT OR IGNORE INTO messages VALUES (?,?)', (mailbox, uid_text)); state.commit()
+            if args.dry_run:
                 return False
     return True
 
@@ -211,7 +221,7 @@ def main():
     parser.add_argument('--email', default='csce483gate@gmail.com')
     parser.add_argument('--timezone', default='America/Chicago')
     parser.add_argument('--since', default=datetime.now(ZoneInfo('America/Chicago')).strftime('%d-%b-%Y'), help='Oldest email date, e.g. 23-Oct-2026')
-    parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds while this process remains running; stop at cap')
+    parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds; keep clips until manually deleted')
     parser.add_argument('--use-keychain', action='store_true', help='Read previously saved project credentials from macOS Keychain')
     parser.add_argument('--file', type=Path, help='Upload one local MP4 instead of reading Gmail')
     parser.add_argument('--timestamp', help='Timezone-qualified camera event time, required with --file')
@@ -229,10 +239,8 @@ def main():
     key = '' if args.dry_run else os.environ.get('CAMERA_INGEST_KEY') or (keychain_secret('ParcelSentinel ingestion', args.url) if args.use_keychain else getpass.getpass('Workspace ingestion key (hidden): '))
     if not args.dry_run:
         status = request_json(args.url, key, 'status')
-        if not status['remaining']:
-            raise PilotFull('The server pilot is full.')
-        if not status['ingestionEnabled'] or not status['aiEnabled']:
-            raise RuntimeError('Enable ingestion and AI before starting the report pilot.')
+        if not status['ingestionEnabled']:
+            raise RuntimeError('Enable ingestion before starting the camera bridge.')
     if args.file:
         if not args.timestamp or not datetime.fromisoformat(args.timestamp).tzinfo:
             parser.error('--file requires --timestamp with a timezone')
@@ -245,15 +253,26 @@ def main():
     with sqlite3.connect(state_dir / 'bridge.sqlite3') as state:
         state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
         while True:
-            if not poll_inbox(args, password.replace(' ', ''), key, state) or not args.watch:
-                break
+            try:
+                if not args.dry_run:
+                    for _ in range(10):
+                        if not request_json(args.url, key, 'reports/process', b'{}', 'application/json').get('processed'):
+                            break
+                if not poll_inbox(args, password.replace(' ', ''), key, state) or not args.watch:
+                    break
+            except StorageFull as error:
+                print(str(error), flush=True)
+                if not args.watch: raise
+            except (RuntimeError, OSError, imaplib.IMAP4.error):
+                if not args.watch: raise
+                print('Import connection interrupted. Retrying in 60 seconds; no mailbox changes made.', flush=True)
             time.sleep(60)
 
 
 if __name__ == '__main__':
     try:
         main()
-    except PilotFull as error:
+    except StorageFull as error:
         print(error)
     except KeyboardInterrupt:
         print('\nBridge stopped.')

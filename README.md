@@ -8,11 +8,13 @@ Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.steph
 
 ## Camera event pilot
 
-Open [ParcelSentinel](https://parcelsentinel.stephen122204.workers.dev/) and continue with Google using **csce483gate@gmail.com**. The main dashboard includes the five saved clips, event reports, and master report. Other accounts are rejected by the server. No website password is shown or stored; the former demo and workspace-key logins are retired. See [Google sign-in setup](docs/GOOGLE_SIGNIN.md).
+Open [ParcelSentinel](https://parcelsentinel.stephen122204.workers.dev/) and continue with Google using **csce483gate@gmail.com**. The main dashboard includes saved clips, event reports, and a master report. Other accounts are rejected by the server. No website password is shown or stored; the former demo and workspace-key logins are retired. See [Google sign-in setup](docs/GOOGLE_SIGNIN.md).
 
-The pilot accepts **five unique events total**, keeps each full MP4 (up to 8 MiB), and analyzes up to six frames from the first ten seconds. A local read-only Gmail bridge delivers attachments while it is running. Each clip has a Delete button with confirmation. The Master report combines up to five latest saved event summaries and links back to their clips. Reports are visual interpretations, not lock/access decisions. Deleting a website clip leaves Gmail/Mac copies untouched and does not reset the pilot limit.
+The archive keeps clips until you delete them, with 900 MB reserved for media and metadata within the existing free database. Each full MP4 can be up to 8 MiB; analysis samples up to six frames from its first ten seconds. There is no lifetime clip-count limit. The Master report combines only the latest five retained events. Deleting a website clip frees storage and leaves Gmail/Mac copies untouched; deleted clips are not re-imported.
 
-See [camera setup and validation](docs/CAMERA_PILOT.md). The five-event pilot is full and the bridge has stopped at its cap. Existing clips and individual/master reports remain available. Future collection needs an explicit budget change and a running bridge; operating instructions are in the guide. Local development and branch previews keep ingestion and AI disabled. No paid plan is required for the bounded pilot.
+A local read-only Gmail bridge delivers attachments while running. Daily AI allowances are separate: 100 event-report attempts and ten master-report attempts per UTC day. Excess clips still save with queued reports. Imports pause if storage fills; existing clips are never automatically evicted. Reports are visual interpretations, not lock/access decisions.
+
+See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and current deployment status. Local development and branch previews keep ingestion and AI disabled. No paid plan has been added.
 
 ## Run locally
 
