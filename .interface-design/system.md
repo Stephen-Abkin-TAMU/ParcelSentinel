@@ -17,7 +17,7 @@ The signature is the relationship between a timestamped clip and its event repor
 ## View and component intent
 
 - Sign-in: make the Google button the focus. Compact title, account identity, one-line task description. No marketing panel or invented illustration.
-- Overview: event review leads. Direct title, factual collection status, inline counts, then the two most recent clip/report pairs. Empty state explains why the library is empty and offers an explicitly fictional walkthrough.
+- Overview: event review leads. Direct title, factual collection status, inline counts, then the two most recent clip/report pairs. Empty state explains why the library is empty without a demo link. The sample walkthrough is temporarily hidden from the main UI; its protected route remains available for later restoration.
 - Library: all saved events with a single search input. Timestamp identifies each event; original video and report are adjacent on desktop and stacked on mobile. Deletion is a quieter secondary action.
 - Master report: readable prose leads, source events follow, inference details are expandable. No duplicate full report on the overview.
 - Status strip: distinguish uploads enabled from bridge health (unknown), and full storage or queued AI reporting from an ordinary empty library. Never show “online” without telemetry.

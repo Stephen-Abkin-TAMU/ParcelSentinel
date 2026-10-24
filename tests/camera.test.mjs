@@ -111,7 +111,7 @@ test('prose summaries are bounded; recovery preserves the budget and makes no ne
   assert.equal(event.reportStatus, 'ready'); assert.equal(event.report.format, 'summary_only'); assert.deepEqual(event.report.observations, []);
   assert.ok(!event.report.summary.includes('unsupported')); assert.equal(event.reportDraft, undefined);
   assert.equal(await storage.get('count'), 1); assert.equal(calls(), 0);
-  assert.throws(() => parseReport('x'.repeat(1100), metadata.frameSeconds));
+  assert.throws(() => parseReport('x'.repeat(1601), metadata.frameSeconds));
   assert.throws(() => parseReport('{broken JSON}', metadata.frameSeconds));
 });
 
@@ -144,7 +144,7 @@ test('deletion during event inference cannot resurrect the event', async () => {
 });
 test('master summarizes latest five chronologically, authenticates, caches, and limits concurrent inference', async () => {
   let modelCalls = 0;
-  const { env, storage } = setup({ AI: { async run(model, input) { modelCalls++; assert.equal(input.max_tokens, 350); assert.ok(!input.image); return { response: 'Across the available reports, people are described near a desk. The clips do not establish a continuous interaction.' }; } } });
+  const { env, storage } = setup({ AI: { async run(model, input) { modelCalls++; assert.equal(input.max_tokens, 700); assert.ok(!input.image); return { response: 'Across the available reports, people are described near a desk. The clips do not establish a continuous interaction.' }; } } });
   for (let n = 0; n < 6; n++) await storage.put(`event:${String(n).repeat(64)}`, { ...metadata, id: String(n).repeat(64), timestamp: `2026-10-23T${10+n}:00:00Z`, reportStatus: n === 5 ? 'failed' : 'ready', report });
   const cookie = await signIn(env);
   assert.equal((await cameraRoute(mutate('master', '', 'POST'), env)).status, 401);
@@ -180,7 +180,10 @@ test('master formatting removes repeated sentences and truncated tails without n
   const raw = 'Here is a concise paragraph summarizing the provided summaries: People appear near a desk. The clips do not establish a continuous interaction. The clips do not establish a continuous interaction. The clips do not establish a';
   assert.equal(normalizeMaster(raw), 'People appear near a desk. The clips do not establish a continuous interaction.');
   assert.throws(() => normalizeMaster('An incomplete response without punctuation'));
-  assert.equal(normalizeMaster('People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.'), 'People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent.');
+  assert.equal(normalizeMaster('1. A person stands near a desk. 2. Another person sits at a table.\n3. Someone reaches for a cup.'), 'A person stands near a desk. Another person sits at a table. Someone reaches for a cup.');
+  const detailed = Array.from({length: 6}, (_, i) => `During event ${i + 1}, a person approaches the table, reaches toward an object, and places it beside the chair before stepping away.`).join(' ');
+  assert.equal(normalizeMaster(detailed), detailed);
+  assert.equal(normalizeMaster('People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.'), 'People sit at a desk. A person holds a phone. Someone stands behind a counter. No parcel interaction is apparent. People sit and stand.');
   assert.equal(normalizeMaster('A person sits at a desk. Note: The log uses plain prose. It follows the instructions.'), 'A person sits at a desk.');
   const { env, storage, calls } = setup(); const cookie = await signIn(env);
   await storage.put('master', { status: 'ready', summary: raw, fingerprint: await env.CAMERA_EVENTS.get().fingerprint([]) });
