@@ -24,7 +24,8 @@
   },
   "vars": {
     "CAMERA_INGEST_ENABLED": "true",
-    "CAMERA_AI_ENABLED": "true"
+    "CAMERA_AI_ENABLED": "true",
+    "GOOGLE_CLIENT_ID": "676304356538-88ambg1643at8gc0bu1j3sqvrdkg1vbc.apps.googleusercontent.com"
   },
   "previews": {
     "durable_objects": {
@@ -46,8 +47,6 @@
   "assets": {
     "directory": "./public/",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/api/*"
-    ]
+    "run_worker_first": true
   }
 }

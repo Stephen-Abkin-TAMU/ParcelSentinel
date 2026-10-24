@@ -1,6 +1,6 @@
 # ParcelSentinel prototype design and engineering handoff
 
-Last updated: October 23, 2026. The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); The camera workspace now includes confirmed per-clip deletion and a cached, source-linked master report over the latest five retained event summaries; see that guide for auth, budgets, and deletion races. The sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
+Last updated: October 23, 2026. **Current routing/authentication supersedes the historical design below:** the real dashboard is `/`, the fictional walkthrough is `/demo/`, and both use Google SSO restricted to the project account. The old public password and separate workspace-key login are removed. See [GOOGLE_SIGNIN.md](GOOGLE_SIGNIN.md). The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); The camera workspace now includes confirmed per-clip deletion and a cached, source-linked master report over the latest five retained event summaries; see that guide for auth, budgets, and deletion races. The sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
 
 ## What this milestone demonstrates
 

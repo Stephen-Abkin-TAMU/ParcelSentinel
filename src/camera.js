@@ -1,3 +1,4 @@
+import { session as viewer } from './auth.js';
 // Bounded camera pilot. Private media never enters the static-assets directory.
 export const LIMITS = Object.freeze({ events: 5, masterCalls: 10, sampleSeconds: 10, videoBytes: 8 * 1024 * 1024, imageBytes: 1024 * 1024 });
 export const REPORT_STYLE = 'activity-v3';
@@ -12,18 +13,7 @@ async function equal(a, b) {
   new Uint8Array(x).forEach((n, i) => { difference |= n ^ new Uint8Array(y)[i]; });
   return difference === 0;
 }
-const configured = env => typeof env.CAMERA_VIEW_KEY === 'string' && env.CAMERA_VIEW_KEY.length >= 32 && typeof env.CAMERA_INGEST_KEY === 'string' && env.CAMERA_INGEST_KEY.length >= 32 && env.CAMERA_EVENTS;
-async function signature(payload, secret) {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(`parcel-camera-v1:${payload}`)));
-}
-async function viewer(request, env) {
-  const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)parcel_camera=([^;]+)/)?.[1];
-  if (!cookie) return false;
-  const [expires, mac, extra] = cookie.split('.');
-  if (extra || !/^\d{13}$/.test(expires) || !/^[a-f0-9]{64}$/.test(mac || '') || Number(expires) < Date.now() || Number(expires) > Date.now() + 8 * 3600_000) return false;
-  return equal(mac, await signature(expires, env.CAMERA_VIEW_KEY));
-}
+const configured = env => typeof env.CAMERA_INGEST_KEY === 'string' && env.CAMERA_INGEST_KEY.length >= 32 && env.CAMERA_EVENTS;
 async function limitedBody(request, limit) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('Empty request');
@@ -43,17 +33,7 @@ export async function cameraRoute(request, env) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/api/live/')) return null;
   if (!configured(env)) return json({ error: 'Camera workspace is not configured yet.' }, 503);
-  const cookieSuffix = `; Path=/api/live; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}`;
-  if (url.pathname === '/api/live/session') {
-    if (!['POST', 'DELETE'].includes(request.method)) return json({ error: 'Method not allowed' }, 405);
-    if (request.headers.get('Origin') !== url.origin) return json({ error: 'Same-origin sign-in required' }, 403);
-    if (request.method === 'DELETE') return new Response(null, { status: 204, headers: { 'Set-Cookie': `parcel_camera=; Max-Age=0${cookieSuffix}`, 'Cache-Control': 'no-store' } });
-    let key;
-    try { key = JSON.parse(await (await limitedBody(request, 2048)).text()).key; } catch { return json({ error: 'Invalid sign-in request' }, 400); }
-    if (typeof key !== 'string' || !await equal(key, env.CAMERA_VIEW_KEY)) return json({ error: 'Workspace key did not match.' }, 401);
-    const expires = String(Date.now() + 8 * 3600_000);
-    return new Response('{}', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': `parcel_camera=${expires}.${await signature(expires, env.CAMERA_VIEW_KEY)}; Max-Age=28800${cookieSuffix}` } });
-  }
+  if (url.pathname === '/api/live/session') return json({ error: 'Workspace-key sign-in has been retired. Sign in with Google.' }, 410);
   const ingest = request.headers.get('Authorization')?.startsWith('Bearer ') && await equal(request.headers.get('Authorization').slice(7), env.CAMERA_INGEST_KEY);
   if (url.pathname === '/api/live/ingest') {
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);

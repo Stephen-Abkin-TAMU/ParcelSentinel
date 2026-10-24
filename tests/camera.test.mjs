@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CameraEvents, cameraRoute, parseReport, normalizeMaster, validateMetadata, LIMITS } from '../src/camera.js';
 import worker from '../src/index.js';
+import { issueSession, ALLOWED_EMAIL } from '../src/auth.js';
 
 class MemoryStorage {
   map = new Map(); tail = Promise.resolve();
@@ -16,7 +17,7 @@ const metadata = { camera: 'Front Door', timestamp: '2026-10-23T17:26:17-05:00',
 const report = { summary: 'A person is visible near a desk in the sampled frames.', observations: [{ atSeconds: 2, description: 'A person is seated beside the desk.' }], uncertainties: ['The frames do not establish what happened between samples.'] };
 function setup(overrides = {}) {
   const storage = new MemoryStorage(); let calls = 0;
-  const env = { CAMERA_VIEW_KEY: 'test-viewer-key-'.repeat(4), CAMERA_INGEST_KEY: 'test-bridge-key-'.repeat(4), CAMERA_INGEST_ENABLED: 'true', CAMERA_AI_ENABLED: 'true', AI: { async run() { calls++; return { response: JSON.stringify(report) }; } }, ...overrides };
+  const env = { SESSION_SECRET: 'test-session-key-'.repeat(4), GOOGLE_CLIENT_ID: '123-test.apps.googleusercontent.com', CAMERA_INGEST_KEY: 'test-bridge-key-'.repeat(4), CAMERA_INGEST_ENABLED: 'true', CAMERA_AI_ENABLED: 'true', AI: { async run() { calls++; return { response: JSON.stringify(report) }; } }, ...overrides };
   const object = new CameraEvents({ storage }, env);
   env.CAMERA_EVENTS = { idFromName: () => 'pilot', get: () => object };
   return { storage, object, env, calls: () => calls };
@@ -29,16 +30,16 @@ function upload(env, n = 0, meta = metadata) {
   return new Request(base + '/api/live/ingest', { method: 'POST', headers: { Authorization: `Bearer ${env.CAMERA_INGEST_KEY}` }, body: data });
 }
 async function signIn(env) {
-  const response = await cameraRoute(new Request(base + '/api/live/session', { method: 'POST', headers: { Origin: base }, body: JSON.stringify({ key: env.CAMERA_VIEW_KEY }) }), env);
-  assert.equal(response.status, 200);
-  const cookie = response.headers.get('set-cookie');
-  assert.match(cookie, /HttpOnly; SameSite=Strict; Secure/);
+  const cookie = await issueSession({email:ALLOWED_EMAIL,sub:'test-user'},env,base);
+  assert.match(cookie, /HttpOnly; Secure; SameSite=Lax/);
   return cookie.split(';')[0];
 }
 
 test('existing Worker behavior remains intact and secrets stay private', async () => {
   for (const env of [{}, { TEST_SECRET: 'secret-never-returned' }]) {
-    const response = await worker.fetch(new Request(base + '/api/secret-check'), env);
+    const configured = setup(env).env;
+    const cookie = await signIn(configured);
+    const response = await worker.fetch(new Request(base + '/api/secret-check', {headers:{Cookie:cookie}}), configured);
     const data = await response.json(); assert.equal(data.configured, !!env.TEST_SECRET); assert.ok(!JSON.stringify(data).includes('secret-never-returned'));
   }
   assert.equal(await (await worker.fetch(new Request(base), { ASSETS: { fetch: () => new Response('asset') } })).text(), 'asset');
@@ -53,7 +54,7 @@ test('all live data fails closed without configuration or viewer authentication'
   const cookie = await signIn(env);
   assert.equal((await cameraRoute(new Request(base + '/api/live/events', { headers: { Cookie: cookie } }), env)).status, 200);
   const crossSite = new Request(base + '/api/live/session', { method: 'POST', headers: { Origin: 'https://evil.example' }, body: JSON.stringify({ key: env.CAMERA_VIEW_KEY }) });
-  assert.equal((await cameraRoute(crossSite, env)).status, 403);
+  assert.equal((await cameraRoute(crossSite, env)).status, 410);
 });
 test('bridge credentials cannot view clips and viewer cookies cannot upload', async () => {
   const { env, calls } = setup();

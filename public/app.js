@@ -36,8 +36,7 @@
   const duration = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2,"0")}`;
   const typeFor = event => data.types[event.type] || { label:event.type, color:"gray", icon:"info" };
   const badge = event => { const type = typeFor(event); return `<span class="badge ${type.color}"><span class="dot"></span>${escape(type.label)}</span>`; };
-  let authenticated = false;
-  try { authenticated = sessionStorage.getItem("parcel-demo-session") === "user1"; } catch { /* In-memory session works when browser storage is disabled. */ }
+  let authenticated = true; // The Worker protects this sample walkthrough with Google SSO.
   let currentEvent = null;
   let elapsed = 0;
   let timer = null;
@@ -84,29 +83,6 @@
     </svg>`;
   }
 
-  function login() {
-    app.innerHTML = `<main class="login"><section class="login-story">${brand()}<div class="login-story-copy"><div class="eyebrow">A little peace of mind, delivered.</div><h1>Your deliveries,<br>understood.</h1><p>From the first drop-off to the final pickup. A clearer picture of what happens at your doorstep.</p><div class="login-scene">${scene()}<div class="scene-caption"><span><span class="dot"></span>Your entrance, protected</span><span>Illustrated demo preview</span></div></div><div class="login-benefits"><span>${icon("lock")}Secure by design</span><span>${icon("video")}See the evidence</span><span>${icon("sparkle")}Connect the story</span></div></div><div class="story-footer"><span>Team GateKeepers · Texas A&M</span><span>CSCE 483 Capstone</span></div></section><section class="login-form-side"><div class="login-form-wrap">${brand()}<div class="login-emblem">${icon("home")}</div><div class="eyebrow muted">Your home. Your peace of mind.</div><h2>Welcome home.</h2><p class="muted">Sign in to see how your deliveries are doing.</p><form id="login-form"><div class="field"><label for="username">Username</label><input id="username" name="username" autocomplete="username" placeholder="Enter your username" required /></div><div class="field"><label for="password">Password</label><div class="password-wrap"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required aria-describedby="login-error" /><button class="password-toggle" type="button" data-action="password" aria-label="Show password" aria-pressed="false">${icon("eye")}</button></div></div><button class="btn primary login-submit" type="submit"><span>Sign in</span>${icon("arrow")}</button><p id="login-error" class="login-error" role="alert" aria-live="polite"></p></form><div class="demo-credentials"><strong>${icon("info")}Take a look around</strong><p>Demo login: <code>user1</code> / <code>example</code></p></div><p class="login-footnote">Capstone prototype · All activity is sample data</p><p class="login-footnote"><a href="/live/">Open private camera workspace →</a></p></div><div class="login-page-footer"><span>ParcelSentinel</span><span>·</span><span>Residential package security</span></div></section></main>`;
-    document.getElementById("login-form").addEventListener("submit", event => {
-      event.preventDefault();
-      const username = document.getElementById("username");
-      const password = document.getElementById("password");
-      if (username.value.trim() === "user1" && password.value === "example") {
-        authenticated = true;
-        try { sessionStorage.setItem("parcel-demo-session", "user1"); } catch { /* Optional persistence. */ }
-        if (!["#overview", "#videos", "#master"].includes(location.hash)) history.replaceState(null, "", "#overview");
-        render();
-      } else {
-        document.getElementById("login-error").textContent = "That login didn't match. Use user1 and example for the demo.";
-        password.setAttribute("aria-invalid", "true");
-        password.focus();
-      }
-    });
-    document.getElementById("password").addEventListener("input", event => {
-      event.target.removeAttribute("aria-invalid");
-      document.getElementById("login-error").textContent = "";
-    });
-  }
-
   function clipCard(event) {
     return `<article class="clip-card"><button class="clip-image" data-event="${event.id}" aria-label="Open sample clip and report: ${escape(event.title)}">${scene(event,event.steps[1])}<span class="sample-label">Sample clip</span><span class="play-overlay">${icon("play")}</span><time class="clip-time" datetime="${event.timestamp}">${event.time}</time><span class="clip-length">${duration(event.duration)}</span></button><div class="clip-body">${badge(event)}<h3>${escape(event.title)}</h3><p>${escape(event.summary)}</p><div class="clip-card-footer"><button class="text-btn" data-event="${event.id}">View report ${icon("arrow")}</button><span>${event.id}</span></div></div></article>`;
   }
@@ -123,7 +99,7 @@
       {label:"Recorded events",value:String(data.events.length).padStart(2,"0"),note:"Four moments. One complete story.",icon:"video"},
       {label:"Flagged interactions",value:String(data.events.filter(event=>event.type==="suspicious").length).padStart(2,"0"),note:"Access denied · package protected",icon:"shield",alert:true}
     ];
-    return `${heading("Your home at a glance", "Looking good, user1.", "Your box is secured and today's delivery has been collected.", `<a class="btn" href="#master" aria-label="View today's master report">${icon("report")}Today's report</a>`)}<section class="status-grid" aria-label="Current sample status">${stats.map(item=>`<article class="status-card ${item.alert ? "alert" : ""}"><div class="status-card-top">${item.label}<span class="status-icon">${icon(item.icon)}</span></div><strong>${item.value}</strong><small><span class="dot"></span>${item.note}</small></article>`).join("")}</section><div class="overview-grid"><section class="panel box-panel"><div class="panel-head"><div><h2>Your ParcelSentinel</h2><p>${s.location} · Box 01</p></div><span class="badge green"><span class="dot"></span>Secured</span></div><div class="box-scene">${scene()}<span class="camera-overlay"><span class="dot"></span>CAM 01 · ILLUSTRATED PREVIEW</span><span class="camera-timestamp">12 OCT 2026 · 14:32:21</span></div><div class="box-footer">${icon("check")}<div><strong>Ready for your next delivery</strong><span>Last activity: ${s.lastActivity}</span></div><span class="badge gray">Sample state</span></div></section><section class="panel master-teaser"><div><div class="master-label">${icon("sparkle")}Master report</div><h2>More than a clip.<br>The complete picture.</h2><p>A delivery, a passerby, an access attempt, and a pickup. See how today's four moments connect.</p><div class="teaser-facts"><span>${icon("video")}4 linked events</span><span>${icon("clock")}10:24 AM – 2:32 PM</span></div></div><div class="teaser-footer"><a class="btn" href="#master">Read the master report ${icon("arrow")}</a><span>Illustrative intelligence</span></div></section></div><section aria-labelledby="recent-title"><div class="section-heading"><div><h2 id="recent-title">Today's moments</h2><p>A little context for everything that happened.</p></div><a class="text-btn" href="#videos">View video library ${icon("arrow")}</a></div><div class="clip-grid">${data.events.map(clipCard).join("")}</div></section>`;
+    return `${heading("Your home at a glance", "A sample day, connected.", "Your box is secured and today's delivery has been collected.", `<a class="btn" href="#master" aria-label="View today's master report">${icon("report")}Today's report</a>`)}<section class="status-grid" aria-label="Current sample status">${stats.map(item=>`<article class="status-card ${item.alert ? "alert" : ""}"><div class="status-card-top">${item.label}<span class="status-icon">${icon(item.icon)}</span></div><strong>${item.value}</strong><small><span class="dot"></span>${item.note}</small></article>`).join("")}</section><div class="overview-grid"><section class="panel box-panel"><div class="panel-head"><div><h2>Your ParcelSentinel</h2><p>${s.location} · Box 01</p></div><span class="badge green"><span class="dot"></span>Secured</span></div><div class="box-scene">${scene()}<span class="camera-overlay"><span class="dot"></span>CAM 01 · ILLUSTRATED PREVIEW</span><span class="camera-timestamp">12 OCT 2026 · 14:32:21</span></div><div class="box-footer">${icon("check")}<div><strong>Ready for your next delivery</strong><span>Last activity: ${s.lastActivity}</span></div><span class="badge gray">Sample state</span></div></section><section class="panel master-teaser"><div><div class="master-label">${icon("sparkle")}Master report</div><h2>More than a clip.<br>The complete picture.</h2><p>A delivery, a passerby, an access attempt, and a pickup. See how today's four moments connect.</p><div class="teaser-facts"><span>${icon("video")}4 linked events</span><span>${icon("clock")}10:24 AM – 2:32 PM</span></div></div><div class="teaser-footer"><a class="btn" href="#master">Read the master report ${icon("arrow")}</a><span>Illustrative intelligence</span></div></section></div><section aria-labelledby="recent-title"><div class="section-heading"><div><h2 id="recent-title">Today's moments</h2><p>A little context for everything that happened.</p></div><a class="text-btn" href="#videos">View video library ${icon("arrow")}</a></div><div class="clip-grid">${data.events.map(clipCard).join("")}</div></section>`;
   }
 
   function videos() {
@@ -144,11 +120,11 @@
   function render() {
     if (dialog.open) dialog.close();
     stopPlayback();
-    if (!authenticated) { document.title = "Sign in · ParcelSentinel"; login(); return; }
+    if (!authenticated) { location.replace("/"); return; }
     const route = location.hash === "#videos" ? "videos" : location.hash === "#master" ? "master" : "overview";
     const titles = {overview:"Overview", videos:"Video library", master:"Master report"};
     document.title = `${titles[route]} · ParcelSentinel`;
-    app.innerHTML = `<div class="shell"><button class="menu-scrim" data-action="menu-close" aria-label="Close navigation" tabindex="-1"></button><aside class="sidebar" id="main-navigation">${brand()}<p class="sidebar-subtitle">RESIDENTIAL PACKAGE SECURITY</p><div class="workspace">${icon("home")}<div><strong>My home</strong><span>Home entrance</span></div><span class="badge">DEMO</span></div><div class="nav-label">YOUR WORKSPACE</div><nav class="nav" aria-label="Main navigation">${[["overview","grid","Overview"],["videos","video","Video library"],["master","sparkle","Master report"]].map(([key,glyph,label])=>`<a href="#${key}" class="${route===key ? "active" : ""}" ${route===key ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${key==="videos" ? '<span class="nav-count">4</span>' : ""}</a>`).join("")}<a href="/live/">${icon("video")}Camera events</a></nav><div class="sidebar-bottom"><div class="prototype-note">${icon("leaf")}<strong>A vision in the making.</strong><p>Capstone prototype with sample activity. Built to make every delivery understandable.</p></div><div class="sidebar-user"><div class="avatar">U1</div><div class="user-info"><strong>user1</strong><span>Demo resident</span></div><button class="logout" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout")}</button></div></div></aside><main class="app-main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="menu" aria-controls="main-navigation" aria-expanded="false" aria-label="Open navigation">${icon("menu")}</button><div class="breadcrumb">${icon("home")}<span>My home</span><span>/</span><strong>${titles[route]}</strong></div></div><div class="topbar-right"><span class="date">${data.date}</span><span class="demo-pill"><span class="dot"></span>Demo workspace · Sample data</span><div class="avatar" aria-label="Demo user user1">U1</div></div></header><div class="content">${route==="videos" ? videos() : route==="master" ? master() : overview()}<footer class="page-footer"><span>${icon("package")}ParcelSentinel · Team GateKeepers</span><span>Texas A&M University · CSCE 483</span></footer></div></main></div>`;
+    app.innerHTML = `<div class="shell"><button class="menu-scrim" data-action="menu-close" aria-label="Close navigation" tabindex="-1"></button><aside class="sidebar" id="main-navigation">${brand()}<p class="sidebar-subtitle">RESIDENTIAL PACKAGE SECURITY</p><div class="workspace">${icon("home")}<div><strong>My home</strong><span>Home entrance</span></div><span class="badge">DEMO</span></div><div class="nav-label">YOUR WORKSPACE</div><nav class="nav" aria-label="Main navigation">${[["overview","grid","Overview"],["videos","video","Video library"],["master","sparkle","Master report"]].map(([key,glyph,label])=>`<a href="#${key}" class="${route===key ? "active" : ""}" ${route===key ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${key==="videos" ? '<span class="nav-count">4</span>' : ""}</a>`).join("")}<a href="/">${icon("video")}Real camera events</a></nav><div class="sidebar-bottom"><div class="prototype-note">${icon("leaf")}<strong>A vision in the making.</strong><p>Capstone prototype with sample activity. Built to make every delivery understandable.</p></div><div class="sidebar-user"><div class="avatar">GK</div><div class="user-info"><strong>GateKeepers</strong><span>Project account</span></div><button class="logout" data-action="logout" aria-label="Sign out" title="Sign out">${icon("logout")}</button></div></div></aside><main class="app-main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="menu" aria-controls="main-navigation" aria-expanded="false" aria-label="Open navigation">${icon("menu")}</button><div class="breadcrumb">${icon("home")}<span>My home</span><span>/</span><strong>${titles[route]}</strong></div></div><div class="topbar-right"><span class="date">${data.date}</span><span class="demo-pill"><span class="dot"></span>Demo workspace · Sample data</span><div class="avatar" aria-label="Project account">GK</div></div></header><div class="content">${route==="videos" ? videos() : route==="master" ? master() : overview()}<footer class="page-footer"><span>${icon("package")}ParcelSentinel · Team GateKeepers</span><span>Texas A&M University · CSCE 483</span></footer></div></main></div>`;
     if (route === "videos") {
       updateLibrary();
       document.getElementById("event-search").addEventListener("input",event=>{ search=event.target.value; updateLibrary(); });
@@ -219,18 +195,8 @@
     if (target.dataset.event) { openEvent(target.dataset.event); return; }
     if (target.dataset.seek !== undefined && currentEvent) { elapsed=Number(target.dataset.seek); updatePlayer(); return; }
     switch(target.dataset.action) {
-      case "password": {
-        const input=document.getElementById("password");
-        const show=input.type === "password";
-        input.type=show ? "text" : "password";
-        target.innerHTML=icon(show ? "eyeOff" : "eye");
-        target.setAttribute("aria-label",show ? "Hide password" : "Show password");
-        target.setAttribute("aria-pressed",String(show)); break;
-      }
       case "logout":
-        authenticated=false; search=""; filter="all";
-        try { sessionStorage.removeItem("parcel-demo-session"); } catch { /* Optional persistence. */ }
-        history.replaceState(null,"",location.pathname+location.search); render(); break;
+        fetch('/api/auth/logout', {method:'POST'}).then(response => { if(response.ok) location.replace('/'); else toast('Could not sign out. Please try again.'); }).catch(()=>toast('Could not sign out. Please try again.')); break;
       case "menu": {
         const shell=document.querySelector(".shell");
         const open=shell.classList.toggle("menu-open");
