@@ -21,6 +21,23 @@ async function api(path, options) {
   if (!response.ok) { if (response.status === 401) { loggedIn(false); prepareSignIn(); } const error = new Error(body.error || 'The workspace could not be reached.'); error.status = response.status; throw error; }
   return body;
 }
+function setVideoPreview(video, framesUrl) {
+  // Existing private contact sheets also cover clips imported before thumbnails.
+  // Each bridge tile is 480 x 332: 300 image pixels and a 32px timestamp strip.
+  const image = new Image();
+  image.onload = () => {
+    const width = image.naturalWidth / 3;
+    const height = width * 300 / 480;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) { video.poster = framesUrl; return; }
+    context.drawImage(image, 0, 0, width, height, 0, 0, width, height);
+    video.poster = canvas.toDataURL('image/jpeg', 0.9);
+  };
+  // If preview loading fails, native playback remains available.
+  image.src = framesUrl;
+}
 function render(event) {
   const fragment = $('#event-template').content.cloneNode(true);
   const get = selector => fragment.querySelector(selector);
@@ -36,7 +53,9 @@ function render(event) {
   });
   get('video').setAttribute('aria-label', `Camera clip from ${event.camera}, ${get('.time').textContent}`);
   get('video').src = `/api/live/events/${event.id}/video`;
-  get('.frames').src = `/api/live/events/${event.id}/frames`;
+  const framesUrl = `/api/live/events/${event.id}/frames`;
+  get('.frames').src = framesUrl;
+  setVideoPreview(get('video'), framesUrl);
   get('.duration').textContent = `Original clip · ${event.durationSeconds.toFixed(1)} seconds · ${(event.bytes / 1024 / 1024).toFixed(1)} MB`;
   const statuses = { queued: 'Video saved. Its report is queued for the next available AI allowance while the bridge is running.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
   const report = event.reportStatus === 'ready' ? event.report : null;
