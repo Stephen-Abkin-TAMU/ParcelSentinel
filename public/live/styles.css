@@ -66,7 +66,7 @@ nav a.active { color: var(--green); background: var(--green-soft); font-weight: 
 .demo-link { display: flex; justify-content: space-between; font-size: 12px; text-decoration: none; }
 .demo-link:hover { text-decoration: underline; }
 .nav-bottom p { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 8px 0 0; max-width: 160px; }
-.account { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 20px; }
+.account { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 20px; }
 .account strong, .account span { display: block; font-size: 12px; }
 .account strong { font-weight: 600; }
 .account span { color: var(--muted); font-size: 11px; margin-top: 4px; }
@@ -171,7 +171,7 @@ dialog h2 { margin-bottom: 16px; }
   #site-nav { position: static; width: auto; padding: 20px 20px 0; display: grid; grid-template-columns: 1fr auto; gap: 16px; }
   #site-nav .brand { font-size: 17px; }
   .workspace-label, .nav-bottom, .account div { display: none; }
-  .account { grid-column: 2; grid-row: 1; padding: 0; border: 0; }
+  .account { grid-column: 2; grid-row: 1; margin-top: 0; padding: 0; border: 0; }
   nav { grid-column: 1 / -1; display: flex; gap: 4px; padding-bottom: 12px; }
   nav a { flex: 1; justify-content: center; gap: 8px; padding: 10px 8px; font-size: 12px; white-space: nowrap; }
   nav svg { width: 16px; height: 16px; }
