@@ -1,7 +1,7 @@
 import { session as viewer } from './auth.js';
 // User-managed camera archive. Private media never enters the static-assets directory.
 export const LIMITS = Object.freeze({ storageBytes: 900_000_000, eventCalls: 100, masterCalls: 10, pageSize: 50, sampleSeconds: 30, videoBytes: 8 * 1024 * 1024, imageBytes: 1024 * 1024 });
-export const REPORT_STYLE = 'activity-v5-brief';
+export const REPORT_STYLE = 'activity-v6-direct-actions';
 export const MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
 const encoder = new TextEncoder();
 const CHUNK = 256 * 1024;
