@@ -102,7 +102,7 @@ function downloadText(content, filename) {
 function renderMaster(data) {
   masterData = data;
   const ready = data.sources.filter(s => s.summary).length;
-  $('#master-coverage').textContent = `${data.sources.length} ${data.sources.length === 1 ? 'video' : 'videos'} included · ${ready} event ${ready === 1 ? 'report' : 'reports'} available`;
+  $('#master-coverage').textContent = `${data.sources.length} ${data.sources.length === 1 ? 'clip' : 'clips'}${ready < data.sources.length ? ` · ${ready} reports ready` : ''}`;
   const states = { empty: 'No videos to summarize. A master report becomes available when the library contains a completed event report.', stale: 'Generate an overview of the latest saved videos.', pending: 'Preparing your master report…', failed: data.error || 'The master report could not be generated.' };
   $('#master-summary').textContent = data.status === 'ready' ? data.summary : states[data.status];
   $('#master-sources').replaceChildren(...data.sources.map(source => {
@@ -112,7 +112,8 @@ function renderMaster(data) {
     item.append(link); return item;
   }));
   const button = $('#generate-master');
-  button.textContent = data.status === 'ready' ? 'Report up to date' : data.status === 'pending' ? 'Generating…' : 'Generate report';
+  button.hidden = data.status === 'ready';
+  button.textContent = data.status === 'pending' ? 'Generating…' : 'Generate report';
   button.disabled = masterBusy || !data.enabled || !ready || !data.remaining || ['ready', 'pending', 'failed'].includes(data.status);
   $('#download-master').hidden = data.status !== 'ready';
   $('#master-evidence').hidden = !data.sources.length;

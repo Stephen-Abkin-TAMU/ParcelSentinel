@@ -76,3 +76,7 @@ Preview verification also found that contact sheets carry a separate analysis ro
 ### Compact collection status — October 23, 2026
 
 The normal status strip shows only the clip count and used/available storage between the existing divider lines. Bridge requirements, processing allowances, and evidence notes remain under Details. Paused uploads, full storage, queued reporting, and connection failures get contextual notices. The page-level Refresh control is removed; the existing 30-second automatic refresh remains, with error copy explaining automatic retry. All 28 regression checks, JavaScript syntax, whitespace, and deployment dry run pass. Supported browser smoke checks replace CDP: compact row fits 390 pixels, expandable details work, and the connection-error state references automatic retry rather than a removed control.
+
+### Softer report surfaces — October 23, 2026
+
+Event, master, and empty-state cards use a pale green-white surface with faint borders. Ready master reports no longer show a disabled status button; coverage is concise, sources and inference notes sit under Report details, and downloads are quiet text controls. Source navigation and report contents remain unchanged. All 28 regression checks, syntax, whitespace, and Wrangler dry run pass. Supported browser checks replace CDP: desktop appearance, mobile overflow at 390 pixels, expanding source/details sections, and following a source to its event all pass.
