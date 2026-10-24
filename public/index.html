@@ -1,19 +1,51 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#163f36" />
-  <meta name="description" content="ParcelSentinel — a capstone prototype for understanding and protecting residential deliveries." />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
   <title>ParcelSentinel · Your deliveries, understood</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/live/styles.css">
+  <script src="/live/app.js" defer></script>
 </head>
 <body>
-  <div id="app"></div>
-  <dialog id="event-dialog" aria-labelledby="dialog-title"></dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/demo-data.js"></script>
-  <script src="/app.js"></script>
+  <aside id="site-nav" hidden><a class="brand" href="/">ParcelSentinel<span>YOUR PROJECT WORKSPACE</span></a><div class="workspace-label">Front Door<span>Reolink camera</span></div><nav aria-label="Main navigation"><a href="#overview" data-view="overview">Overview</a><a href="#videos" data-view="videos">Video library <span id="nav-count"></span></a><a href="#master" data-view="master">Master report</a><a href="/demo/">Sample walkthrough ↗</a></nav><div class="account"><span class="account-avatar">GK</span><div><strong>GateKeepers</strong><span>Project account</span></div><button id="logout" hidden>Sign out</button></div></aside>
+  <main>
+    <section id="login" class="login-layout">
+      <div class="login-story"><a class="brand" href="/">ParcelSentinel</a><p class="eyebrow">YOUR DELIVERIES, UNDERSTOOD</p><h1>A clearer picture<br>of every event.</h1><p>Review your clips, understand what happened, and connect the story across events.</p><div class="login-illustration" aria-hidden="true"><span>▣</span><div>Video → Event report → The bigger picture</div></div><p class="login-footer">Team GateKeepers · Texas A&M · CSCE 483</p></div>
+      <div class="login-panel"><p class="eyebrow">PROJECT WORKSPACE</p><h2>Welcome back.</h2><p>Continue with your project Google account.</p><div id="google-signin"></div><p id="signin-status" role="status">Preparing Google sign-in…</p><button id="retry-signin" class="secondary" hidden>Try sign-in again</button><p class="muted">Access is limited to csce483gate@gmail.com.<br>Your Google password stays with Google.</p></div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="workspace" hidden>
+      <div class="heading"><div><p class="eyebrow">FRONT DOOR · YOUR WORKSPACE</p><h1 id="page-title">Every event, in view.</h1><p id="page-subtitle" class="muted">Your latest clips and the story they tell.</p></div><button id="refresh" class="secondary">Refresh events</button></div>
+      <section id="stats" class="stats" aria-label="Workspace overview"><article><span>Saved videos</span><strong id="saved-count">—</strong></article><article><span>Event reports</span><strong id="report-count">—</strong></article><article><span>Last event</span><strong id="latest-event">—</strong></article><article><span>Package & lock</span><strong>Not connected</strong></article></section>
+      <details class="collection-info"><summary>Collection & report details</summary><p id="budget" class="muted"></p><p class="muted">Reports use up to six frames from the first ten seconds. Watch the full clip for context. Package sensors, lock state, and access records are not connected.</p></details>
+
+      <section id="master-panel" class="card master" aria-labelledby="master-title">
+        <div class="heading"><div><p class="eyebrow">THE BIGGER PICTURE</p><h2 id="master-title">Master report · latest five videos</h2></div><button id="generate-master">Generate master report</button></div>
+        <p id="master-coverage" class="muted"></p>
+        <p id="master-summary" aria-live="polite">Loading the latest report…</p>
+        <ol id="master-sources"></ol>
+        <p class="muted">Combines the existing AI event reports, without rewatching the full videos. Source links identify the clips included. People and activity between clips may be unrelated; sensor and access records are unavailable.</p>
+        <p id="master-provenance" class="muted"></p><button id="download-master" class="secondary" hidden>Download master report</button>
+      </section>
+      <section id="library"><div class="heading library-heading"><h2 id="library-title">Recent events</h2><label class="search-label" for="event-search">Find an event<input id="event-search" type="search" placeholder="Search reports or camera…"></label></div><div id="events"></div><p id="no-results" class="card" hidden>No events match your search.</p></section>
+      <p class="muted">Built with Llama · Reports powered by Cloudflare Workers AI.</p>
+    </section>
+  </main>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h2 id="delete-title">Delete this camera clip?</h2><p id="delete-target"></p>
+    <p id="delete-description">This permanently deletes the website’s video, sampled frames, and event report. Any master report containing it is cleared. Gmail attachments and Mac downloads remain.</p>
+    <p class="muted">This cannot be undone and does not restore a used pilot processing slot.</p>
+    <p id="delete-error" role="alert"></p><div class="dialog-actions"><button id="cancel-delete" class="secondary" autofocus>Keep clip</button><button id="confirm-delete" class="danger">Delete permanently</button></div>
+  </dialog>
+  <template id="event-template">
+    <article class="card event">
+      <div class="event-heading"><div><p class="eyebrow camera"></p><h2 class="time"></h2></div><div class="event-actions"><span class="badge">Person detected by camera</span><button class="delete danger secondary">Delete clip</button></div></div>
+      <div class="event-grid"><div><video controls preload="none" playsinline></video><p class="muted duration"></p><details><summary>View sampled frames</summary><img class="frames" loading="lazy" alt="Ordered frames sampled from this clip, labeled with their timestamps"></details></div>
+      <section class="report"><p class="eyebrow">EVENT REPORT</p><p class="summary"></p><ol class="observations"></ol><details class="report-details"><summary>Report details</summary><ul class="uncertainties"></ul><p class="muted provenance"></p></details><button class="download secondary" hidden>Download report</button></section></div>
+    </article>
+  </template>
 </body>
 </html>

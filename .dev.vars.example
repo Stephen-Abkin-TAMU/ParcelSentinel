@@ -1,13 +1,13 @@
 # Alternative local format: copy to .dev.vars instead of using .env.
-# Wrangler ignores .env when .dev.vars exists. No values needed for the demo.
+# Wrangler ignores .env when .dev.vars exists. Use a separate local Google test client.
 TEST_SECRET=
 DEVICE_API_TOKEN=
-SESSION_SECRET=
 VLM_API_KEY=
 NOTIFICATION_API_KEY=
 
-# Camera pilot: two distinct random secrets, each at least 32 characters.
-# Never reuse the Gmail or camera password. Leave blank for demo-only use.
-CAMERA_VIEW_KEY=
+# Google SSO + ingestion: separate random secrets, each at least 32 characters.
+# Never reuse the Gmail or camera password.
+SESSION_SECRET=
+GOOGLE_CLIENT_ID=
 CAMERA_INGEST_KEY=
 # Activation switches live in wrangler.jsonc; keep false until setup is complete.

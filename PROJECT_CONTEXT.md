@@ -4,14 +4,14 @@
 
 ## Current agreed milestone — October 23, 2026
 
-The user asked to connect Reolink camera email clips to the existing ParcelSentinel website and generate a summary for each event. This supersedes the older deferral of real ingestion and model selection below. Preserve the professor demo at `/`; add the protected camera workspace at `/live/`.
+The user asked to connect Reolink camera email clips to the existing ParcelSentinel website and generate a summary for each event. This supersedes the older deferral of real ingestion and model selection below. The user subsequently requested one integrated main website with Google SSO restricted to csce483gate@gmail.com. The real dashboard is now `/`; the fictional walkthrough is `/demo/` behind the same session, and `/live/` redirects to `/`. No demo password or workspace-key login remains. See `docs/GOOGLE_SIGNIN.md`.
 
 - Camera: Reolink Lumus Pro/E450, Front Door. Person-only email alerts reach the dedicated project Gmail account. One received attachment was verified playable, 24.9 seconds long.
 - Pilot: five unique video attachments total, 8 MiB per original clip, at most six sampled frames in the first ten seconds, one AI call per event with a 200-token output limit (the first setup inference used 600). Failed calls consume their slot; no automatic retries or daily cap reset.
 - Keep the full original clip. A 10-second sampled analysis window is a starting point for testing, not evidence that the whole interaction was captured.
 - Cloudflare SQLite Durable Object stores bounded private clips and reports; Workers AI Llama 3.2 11B Vision is the selected pilot model. Free-tier resources only; no billing upgrade.
 - The Gmail bridge runs on a Mac/Pi and uses read-only IMAP EXAMINE and BODY.PEEK. It never sends, labels, moves, deletes, or marks messages. It must remain running for new events to arrive; this is not a cloud Gmail trigger.
-- Distinct backend keys authorize viewing and ingestion. Real footage is never served through the public demo login, GitHub, or static assets. Viewing sessions last eight hours.
+- Google ID-token verification and an exact verified-email allowlist authorize viewing; a distinct backend key authorizes ingestion. Seven-day signed, Secure, HttpOnly sessions avoid repeated login. Real footage is never served through GitHub or static assets. Gmail passwords never enter website authentication.
 - Model terms were explicitly approved, Worker secrets configured, and the Gmail bridge password saved in Mac Keychain with permission. Production is active: five clips and real AI summaries are verified, including four direct Gmail imports. The Mac bridge exited at the lifetime pilot cap; no auto-start service is installed. A real master synthesis over all five revised summaries is also verified. See `docs/CAMERA_PILOT.md` and its validation record for current status.
 - Added viewer-confirmed deletion of website clips/frames/reports, retaining only a digest tombstone and the lifetime processing count. A cached master report summarizes up to five latest retained event summaries on request, with source links, missing-report labels, and text download. Master generation is separately capped at ten calls total and 350 output tokens per call; it does not re-watch video.
 - Report prose should describe actions, posture, and interactions directly. Omit camera/frame/recording narration, scene decor, clothing unless essential to distinguish an action, speculative locations, and generic conclusions. Existing summaries can receive an editorial revision of their saved text without another inference call; the original summary and an explicit edited-for-clarity label are preserved. Edits require a same-origin viewer session and the expected current text, clear the cached master, and cannot restore deleted clips. New visual reports use the activity-focused prompt directly.
@@ -552,7 +552,7 @@ Never hard-code real credentials in:
 - README,
 - committed .env files.
 
-Exception for the current presentation milestone: the explicitly requested `user1` / `example` browser demo account is intentionally public and may be committed. This exception does not apply to real user passwords, runtime secrets, or API keys.
+The former public demo credential exception is retired. Current website access uses Google SSO restricted to the project account. Do not restore demo passwords or a browser-only login gate.
 
 
 # 16. Local Development Secrets

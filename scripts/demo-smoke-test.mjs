@@ -4,6 +4,7 @@ import { resolve, extname, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
+import { issueSession, ALLOWED_EMAIL } from '../src/auth.js';
 
 const root = process.cwd();
 const output = resolve(root, '.wrangler/demo-qa', `run-${Date.now()}`);
@@ -13,7 +14,9 @@ let chromePath;
 for (const candidate of candidates) { try { await access(candidate); chromePath = candidate; break; } catch {} }
 if (!chromePath) throw new Error('Chrome or Edge is required for this local QA run.');
 for (const configured of [false, true]) {
-  const response = await worker.fetch(new Request('http://local/api/secret-check'), configured ? { TEST_SECRET: 'fictional-test-value' } : {});
+  const env = {SESSION_SECRET:'fictional-session-key-'.repeat(3), GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com', ...(configured ? {TEST_SECRET:'fictional-test-value'} : {})};
+  const cookie = (await issueSession({email:ALLOWED_EMAIL,sub:'fixture'},env,'http://local')).split(';')[0];
+  const response = await worker.fetch(new Request('http://local/api/secret-check',{headers:{Cookie:cookie}}),env);
   const result = await response.json();
   assert.equal(result.configured, configured);
   assert.ok(!JSON.stringify(result).includes('fictional-test-value'));
@@ -26,7 +29,10 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, 'http://local').pathname);
-    const file = resolve(publicPath, '.' + (pathname === '/' ? '/index.html' : pathname));
+    // UI-only fixture server. Real Google verification is covered by test:auth and production checks.
+    if(pathname === '/api/auth/logout' && req.method === 'POST') { res.writeHead(204); res.end(); return; }
+    if(pathname.startsWith('/api/')) { res.writeHead(503,{'Content-Type':'application/json'}); res.end(JSON.stringify({error:'Local UI fixture: Google sign-in is not configured.'})); return; }
+    const file = resolve(publicPath, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
     if (!file.startsWith(publicPath + sep)) { res.writeHead(403); res.end(); return; }
     res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' });
     res.end(await readFile(file));
@@ -88,23 +94,14 @@ try {
     await writeFile(resolve(output, `${name}.png`), Buffer.from(data, 'base64'));
   }
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
-  await call('Page.navigate', { url: `http://127.0.0.1:${port}` });
-  await waitFor('Boolean(document.querySelector("#login-form"))');
-  await screenshot('01-login');
-  assert.ok(await evaluate('document.body.textContent.includes("user1")'));
-  await evaluate('document.querySelector("#username").value="user1"; document.querySelector("#password").value="wrong"; document.querySelector("#login-form").requestSubmit()');
-  assert.ok(await evaluate('document.querySelector("#login-error").textContent.includes("didn\'t match")'));
-  assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-invalid")'), 'true');
-  await evaluate('document.querySelector("[data-action=password]").click()');
-  assert.equal(await evaluate('document.querySelector("#password").type'), 'text');
-  await evaluate('document.querySelector("#password").value="example"; document.querySelector("#login-form").requestSubmit()');
+  await call('Page.navigate', { url: `http://127.0.0.1:${port}/demo/` });
   await waitFor('Boolean(document.querySelector(".status-grid"))');
   assert.equal(await evaluate('document.querySelectorAll(".clip-card").length'), 4);
   assert.ok(await evaluate('document.querySelector(".status-grid").textContent.includes("Collected")'));
   await screenshot('02-overview');
   await call('Page.reload');
   await waitFor('Boolean(document.querySelector(".status-grid"))');
-  console.log('PASS: login, invalid credentials, password visibility, session persistence, overview');
+  console.log('PASS: protected walkthrough UI, overview, reload (authentication tested separately)');
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: output });
   for (const id of ['EVT-001','EVT-002','EVT-003','EVT-004']) {
     await evaluate(`document.querySelector('[data-event="${id}"]').click()`);
@@ -172,12 +169,12 @@ try {
   await call('Input.dispatchKeyEvent', { type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
   await waitFor('!document.querySelector("dialog").open');
   await evaluate('document.querySelector("[data-action=logout]").click()');
-  await waitFor('Boolean(document.querySelector("#login-form"))');
+  await waitFor('Boolean(document.querySelector("#google-signin"))');
   await screenshot('07-mobile-login');
   await evaluate('location.hash="#master"'); await sleep(100);
-  assert.ok(await evaluate('Boolean(document.querySelector("#login-form"))'));
+  assert.ok(await evaluate('Boolean(document.querySelector("#google-signin"))'));
   assert.equal(errors.length, 0, JSON.stringify(errors));
-  console.log('PASS: responsive layouts (390/768/1440), mobile menu/dialog, Escape, sign-out, login gating, no browser exceptions');
+  console.log('PASS: responsive layouts (390/768/1440), mobile menu/dialog, Escape, sign-out navigation to Google login UI, no browser exceptions');
   console.log(`Screenshots and downloaded reports: ${output}`);
 } finally {
   ws?.close(); chrome.kill(); await new Promise(done => server.close(done));
