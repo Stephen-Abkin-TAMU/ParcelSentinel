@@ -8,6 +8,8 @@ The main site at `/` is a Google-authenticated camera dashboard restricted to cs
 
 ## Frontend design direction
 
+Read `.interface-design/system.md` before changing the main camera UI; reuse its established tokens and component patterns.
+
 Use [Interface Design](https://github.com/Dammyjay93/interface-design/blob/main/.claude/skills/interface-design/SKILL.md) as the primary reference for product UI. [Anthropic Frontend Design](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md) and [Impeccable](https://github.com/pbakaus/impeccable) are secondary references. Consult the relevant guidance before substantial frontend work; these links are design references, not permission to install tools or change project scope.
 
 Build a restrained SaaS interface around reviewing clips, understanding events, and following report evidence. Establish a clear focal point per view; use consistent typography, spacing, color, and reusable controls. Preserve the existing green identity while making choices specific to ParcelSentinel. Prefer direct labels such as “Recent events” and “Event summary” over slogans or vague marketing copy. Avoid gratuitous gradients, glass effects, oversized headings, decorative badges, repetitive card grids, and ornamental animations. Include readable loading, empty, error, focus, and disabled states; distinguish no recordings from paused collection. Verify keyboard use and desktop/mobile layouts. Distinctiveness should come from useful event chronology, video/report relationships, and thoughtful details, not novelty for its own sake. Accessibility and the user's restrained direction take precedence over stylistic prescriptions in external references.

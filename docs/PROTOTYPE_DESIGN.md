@@ -2,6 +2,14 @@
 
 Last updated: October 23, 2026. **Current routing/authentication supersedes the historical design below:** the real dashboard is `/`, the fictional walkthrough is `/demo/`, and both use Google SSO restricted to the project account. The old public password and separate workspace-key login are removed. See [GOOGLE_SIGNIN.md](GOOGLE_SIGNIN.md). The new private camera pilot is documented in [CAMERA_PILOT.md](CAMERA_PILOT.md); The camera workspace now includes confirmed per-clip deletion and a cached, source-linked master report over the latest five retained event summaries; see that guide for auth, budgets, and deletion races. The sections below describe the preserved October 12 fictional demo. Read alongside the living `PROJECT_CONTEXT.md`. This documents the implementation and its reasons, not a final system specification.
 
+## Current camera interface — October 23 design cleanup
+
+The production camera UI follows the project's Interface Design guidance. The implementation replaces the dark navigation rail, oversized promotional headings, metric-card grid, and gradient master banner with a quiet green/neutral system. Overview prioritizes recent events; the library pairs each timestamped original with its report; the master report has a dedicated view. Sign-in is a compact account-focused page. Collection status distinguishes enabled uploads, a paused pilot, and unavailable data; an empty library no longer promises new imports after the lifetime cap is exhausted.
+
+The reusable direction, tokens, component choices, and responsive rules are saved in [`.interface-design/system.md`](../.interface-design/system.md). The historical demo below remains a separate fictional walkthrough.
+
+Verification: 24 authentication/camera/read-only bridge checks, JavaScript syntax checks, and Wrangler dry run passed. Supported browser checks replace the CDP harness: populated and empty fixtures, paused/enabled collection, request errors, search/clear, master source links, deletion dialog cancellation/Escape, and sign-in layout. Responsive fixtures use actual 390px/768px/1440px iframe viewports; no horizontal document overflow at 390px or 768px. Test content is explicitly labeled and stays outside deployed assets. No real footage is restored or new inference triggered by this redesign.
+
 ## What this milestone demonstrates
 
 The team asked for a polished, bare-bones website to show a professor the project vision before selecting a VLM or wiring hardware and notifications. The resident should understand the box state immediately, inspect a recorded interaction, then see how several interactions form one delivery story.
