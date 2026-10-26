@@ -157,6 +157,35 @@ char scanKeypad(bool* ok) {
   return 0;  // released mid-scan
 }
 
+#ifdef KEYPAD_DEBUG
+// Wiring-agnostic scan for bring-up: drive each PCF8574 pin LOW in turn and
+// log which other pins follow it ("P1+P6"), once per change. Shows what a key
+// connects regardless of ribbon order. Build env: esp32dev_keypad_debug.
+void debugScanPairs() {
+  static char last[48] = "";
+  char pairs[48] = "";
+  size_t n = 0;
+  for (int i = 0; i < 8; ++i) {
+    uint8_t v;
+    if (!kpWrite((uint8_t)~(1u << i)) || !kpRead(&v)) return;
+    for (int j = i + 1; j < 8; ++j) {
+      if (!(v & (1u << j)) && n + 8 < sizeof(pairs)) {
+        n += snprintf(pairs + n, sizeof(pairs) - n, "%sP%d+P%d", n ? " " : "", i, j);
+      }
+    }
+  }
+  kpWrite(KP_IDLE);
+  if (strcmp(pairs, last) != 0) {
+    strcpy(last, pairs);
+    if (n) {
+      char msg[64];
+      snprintf(msg, sizeof(msg), "debug pins %s", pairs);
+      logLine(msg);
+    }
+  }
+}
+#endif
+
 void pollKeypad(uint32_t now) {
   if (!kp_addr) {
     if (now - kp_last_probe >= KEYPAD_REPROBE_MS) {
@@ -167,6 +196,9 @@ void pollKeypad(uint32_t now) {
   }
   if (now - last_scan < KEY_SCAN_MS) return;
   last_scan = now;
+#ifdef KEYPAD_DEBUG
+  debugScanPairs();
+#endif
   bool ok;
   char k = scanKeypad(&ok);
   if (!ok) {
@@ -180,7 +212,14 @@ void pollKeypad(uint32_t now) {
     key_since = now;
   } else if (k != key_reported && now - key_since >= KEY_DEBOUNCE_MS) {
     key_reported = k;
-    if (k) core.onKey(k, now);  // report presses, not releases
+    if (k) {
+#ifdef KEYPAD_DEBUG
+      char msg[24];
+      snprintf(msg, sizeof(msg), "debug key %c", k);
+      logLine(msg);
+#endif
+      core.onKey(k, now);  // report presses, not releases
+    }
   }
 }
 

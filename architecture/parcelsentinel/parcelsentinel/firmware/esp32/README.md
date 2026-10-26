@@ -34,9 +34,12 @@ Strapping pins (0, 2, 5, 12, 15) and flash pins (6–11) are not used.
 
 **Keypad adapter.** The firmware looks for a PCF8574 at `KEYPAD_I2C_ADDR`
 (0x20) first, then 0x20–0x27 and 0x38–0x3F (PCF8574A), skipping the OLED's
-0x3C/0x3D. It expects keypad ribbon pins 1–4 (rows) on P0–P3 and pins 5–8
-(columns) on P4–P7. If the keys come out transposed (pressing 2 reports 4),
-the adapter is wired the other way: transpose `KEYPAD_MAP` in `include/pins.h`.
+0x3C/0x3D. It expects rows on P0–P3 and columns on P4–P7; `KEYPAD_MAP` in
+`include/pins.h` says which key joins which pair. Our keypad's ribbon is
+numbered from the opposite end, so the map is the layout rotated 180°. If the
+keys come out wrong with different hardware, flash the debug build
+(`pio run -e esp32dev_keypad_debug -t upload`): every press logs
+`debug pins Px+Py` and `debug key K`, which is enough to rewrite the map.
 If the adapter is missing or stops responding, the firmware logs it and
 retries every 2 s; the rest of the box keeps working.
 
