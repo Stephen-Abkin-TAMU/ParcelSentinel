@@ -45,8 +45,10 @@ class Io {
   virtual void setBuzzer(bool on) = 0;
   virtual void sendLine(const char* line) = 0;  // without the trailing '\n'
   // Load-cell calibration (persisted by main.cpp). Return false on failure.
+  // The platform sits on two cells, so calibration takes two placements of a
+  // known weight: step 1 toward cell A, step 2 toward cell B.
   virtual bool tare() = 0;
-  virtual bool calibrate(float known_g) = 0;
+  virtual bool calibrate(float known_g, int step) = 0;
 };
 
 class Core {

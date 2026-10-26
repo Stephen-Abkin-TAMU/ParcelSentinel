@@ -47,7 +47,7 @@ struct SimIo : sentinel::Io {
   void setBuzzer(bool on) override { if (on != buzzer) { buzzer = on; report(); } }
   void sendLine(const char* l) override { emit(l); }
   bool tare() override { return true; }
-  bool calibrate(float) override { return true; }
+  bool calibrate(float, int) override { return true; }
 };
 
 uint32_t millisNow() {

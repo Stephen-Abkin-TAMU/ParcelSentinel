@@ -113,7 +113,12 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       ack(rid, "ERROR", "known_g must be a positive number");
       return;
     }
-    bool ok = io_.calibrate((float)known);
+    double step = 0;
+    if (!msg.getNumber("step", &step) || (step != 1 && step != 2)) {
+      ack(rid, "ERROR", "step must be 1 or 2");
+      return;
+    }
+    bool ok = io_.calibrate((float)known, (int)step);
     ack(rid, ok ? "OK" : "ERROR", ok ? nullptr : "calibration failed");
   } else {
     ack(rid, "ERROR", "unknown cmd");

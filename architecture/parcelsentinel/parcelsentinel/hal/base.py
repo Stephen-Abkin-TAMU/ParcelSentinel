@@ -225,11 +225,17 @@ class HAL(ABC):
         """Zero the load cell (platform must be empty). Raises HALError on failure."""
         self._command("TARE")
 
-    def calibrate(self, known_g: float) -> None:
-        """Set the load-cell scale from a known weight on the tared platform."""
+    def calibrate(self, known_g: float, step: int) -> None:
+        """Calibrate the two-cell platform from a known weight on the tared platform.
+
+        Step 1 with the weight toward cell A, then step 2 toward cell B; the
+        ESP32 solves each cell's scale from the pair and saves them.
+        """
         if known_g <= 0:
             raise ValueError("known_g must be positive")
-        self._command("CALIBRATE", known_g=known_g)
+        if step not in (1, 2):
+            raise ValueError("step must be 1 or 2")
+        self._command("CALIBRATE", known_g=known_g, step=step)
 
     def _auto_relock(self) -> None:
         log.info("backup relock timer fired")

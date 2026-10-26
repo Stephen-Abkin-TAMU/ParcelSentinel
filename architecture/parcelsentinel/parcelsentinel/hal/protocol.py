@@ -30,8 +30,12 @@ Pi -> ESP32
               BEEP    args: duration_s
               LED     args: on (bool)
               PING
-              TARE       zero the load cell (empty platform); saved in ESP32 flash
-              CALIBRATE  args: known_g (float); scale from a known weight; saved
+              TARE       zero both load cells (empty platform); saved in ESP32 flash
+              CALIBRATE  args: known_g (float), step (1|2). The platform rests on
+                         two cells (A: HX711 DT/SCK on GPIO18/19, B: on GPIO13/12), each
+                         with its own scale. Step 1: known weight toward cell A;
+                         step 2: toward cell B. Step 2 solves and saves both
+                         scales; weight_g is the sum of the two cells.
   heartbeat   {"type":"heartbeat"} every HardwareConfig.heartbeat_interval_s.
 
 Firmware safety rules (the ESP32 enforces these whatever the Pi sends; see

@@ -1,6 +1,6 @@
 # ParcelSentinel controller
 
-Runs on the Raspberry Pi 5. The ESP32 owns all physical I/O (load cell/HX711,
+Runs on the Raspberry Pi 5. The ESP32 owns all physical I/O (two load cells/HX711s,
 reed switch, 4x4 keypad, latch MOSFET, LED, buzzer) and talks to the Pi over
 USB serial using newline-delimited JSON (see `hal/protocol.py`).
 
@@ -82,7 +82,7 @@ sudo systemctl stop parcelsentinel 2>/dev/null
 .venv/bin/python tools/bringup.py inputs               # door / package / keypad
 .venv/bin/python tools/bringup.py outputs
 .venv/bin/python tools/bringup.py latch --seconds 2 --test-clamp
-.venv/bin/python tools/bringup.py loadcell --known-g 1000  # tare + calibrate, saved on the ESP32
+.venv/bin/python tools/bringup.py loadcell --known-g 1000  # tare + two-step calibrate, saved on the ESP32
 ```
 
 ## Service

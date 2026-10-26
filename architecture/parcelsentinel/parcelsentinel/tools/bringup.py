@@ -219,7 +219,7 @@ def cmd_latch(args, cfg):
 
 
 def cmd_loadcell(args, cfg):
-    """Tare and calibrate the load cell (stored in ESP32 flash), then check the reading."""
+    """Tare and calibrate the two load cells (stored in ESP32 flash), then check the reading."""
     hal = open_hal(args, cfg)
     interactive = not (args.yes or args.mock)
     res = []
@@ -231,14 +231,20 @@ def cmd_loadcell(args, cfg):
             res.append(("tare", PASS, "zero point saved"))
         except Exception as e:
             return [("tare", FAIL, str(e))]
+        # Two placements with different load splits let the ESP32 solve each cell's scale.
+        for step, where in ((1, "cell A (HX711 on D18/D19)"), (2, "cell B (HX711 on D13/D12)")):
+            if interactive:
+                input(f"Place the known {args.known_g:.0f} g weight near the edge of the platform "
+                      f"above {where}, then press Enter...")
+            try:
+                hal.calibrate(args.known_g, step=step)
+            except Exception as e:
+                hint = " (placements too alike, or a cell not responding: see the ESP32 log)"                     if step == 2 else ""
+                return res + [(f"calibrate-{step}", FAIL, f"{e}{hint}")]
+        res.append(("calibrate", PASS, f"both cell scales set from {args.known_g:.0f} g"))
         if interactive:
-            input(f"Place a known {args.known_g:.0f} g weight in the middle of the platform, "
+            input(f"Move the {args.known_g:.0f} g weight to the middle of the platform, "
                   "then press Enter...")
-        try:
-            hal.calibrate(args.known_g)
-            res.append(("calibrate", PASS, f"scale set from {args.known_g:.0f} g"))
-        except Exception as e:
-            return res + [("calibrate", FAIL, str(e))]
         if args.mock:
             return res + [("loadcell-check", SKIP, "mock mode")]
         time.sleep(1.5)  # let the ESP32's moving average catch up
@@ -372,7 +378,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("latch", help="pulse the latch and verify auto-relock")
     p.add_argument("--seconds", type=float, default=2.0)
     p.add_argument("--test-clamp", action="store_true", help="also verify max_unlock_s clamp")
-    p = sub.add_parser("loadcell", help="tare + calibrate the load cell with a known weight")
+    p = sub.add_parser("loadcell", help="tare + calibrate the two load cells with a known weight")
     p.add_argument("--known-g", type=float, default=1000.0, help="calibration weight in grams")
     sub.add_parser("serial", help="raw ESP32 link check: state message + PING ack")
     p = sub.add_parser("camera", help="grab and save one frame")

@@ -1,9 +1,14 @@
-// ESP32-DevKitC-32E pin map. Single source of truth for the wiring; follows
-// "483 Wiring Diagram.pdf". Pins the diagram does not show (LED, buzzer) are
-// marked "not on diagram"; keep the two in sync.
+// Pin map for the ELEGOO ESP-32 dev board (EL-SM-012: 30-pin, ESP-WROOM-32,
+// CP2102, USB-C). Single source of truth for the wiring; follows
+// "483 Wiring Diagram.pdf". The board silkscreen labels GPIO n as "Dn"
+// (GPIO18 = D18). Pins the diagram does not show are marked "not on
+// diagram"; keep the two in sync.
 //
-// Avoided: strapping pins (0, 2, 5, 12, 15), flash pins (6-11), and the UART0
-// pins (1, 3) that carry the USB serial link to the Pi.
+// Avoided: strapping pins 0, 2, 5, 15, flash pins (6-11), and the UART0 pins
+// (1, 3) that carry the USB serial link to the Pi. Strapping pin 12 is used
+// only for an ESP32-driven output (HX711 B SCK): if anything holds GPIO12
+// HIGH at power-on the ESP32 selects 1.8 V flash and fails to boot, so never
+// put a signal another part drives (like HX711 DT) on it.
 #pragma once
 
 #include <stdint.h>
@@ -18,9 +23,12 @@ constexpr int PIN_LATCH = 23;
 // so cutting the sensor wire reads as "open" (and as tamper if locked).
 constexpr int PIN_REED = 27;
 
-// HX711 load-cell amplifier, powered from 3V3.
-constexpr int PIN_HX711_DOUT = 18;
-constexpr int PIN_HX711_SCK = 19;
+// Two HX711 load-cell amplifiers, both powered from 3V3. The platform rests
+// on two 20 kg single-point cells (40 kg total), one per HX711.
+constexpr int PIN_HX711_A_DOUT = 18;  // cell A: D18
+constexpr int PIN_HX711_A_SCK = 19;   // D19
+constexpr int PIN_HX711_B_DOUT = 13;  // cell B: D13 (not on diagram)
+constexpr int PIN_HX711_B_SCK = 12;   // D12, strapping pin: see above
 
 // I2C bus: 4x4 keypad through its PCF8574 I2C adapter (powered from 3V3).
 // The optional OLED can share the bus (0x3C/0x3D).

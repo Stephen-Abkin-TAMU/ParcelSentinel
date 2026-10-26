@@ -7,6 +7,7 @@
 
 #include "pins.h"
 #include "sentinel_core.h"
+#include "two_cell.h"
 
 namespace {
 
@@ -17,10 +18,21 @@ constexpr uint32_t KEY_DEBOUNCE_MS = 30;
 constexpr uint32_t LOADCELL_TIMEOUT_MS = 1000;
 constexpr uint8_t CAL_SAMPLES = 8;
 
-HX711 scale;
+// The platform rests on two 20 kg cells, each with its own HX711; the weight
+// is their sum. Index 0 = cell A, 1 = cell B.
+HX711 cells[2];
 Preferences prefs;
-long lc_offset = 0;
-float lc_factor = 0;  // raw counts per gram; 0 = not calibrated
+long lc_offset[2] = {0, 0};
+float lc_factor[2] = {0, 0};  // raw counts per gram per cell; 0 = not calibrated
+const char* const NVS_OFFSET[2] = {"off_a", "off_b"};
+const char* const NVS_FACTOR[2] = {"fac_a", "fac_b"};
+
+// CALIBRATE step 1, held in RAM until step 2 arrives (TARE discards it).
+bool cal1_valid = false;
+double cal1_delta[2];
+double cal1_g = 0;
+
+bool calibrated() { return lc_factor[0] != 0 && lc_factor[1] != 0; }
 
 void logLine(const char* msg) {
   Serial.print("{\"type\":\"log\",\"msg\":\"");
@@ -28,13 +40,16 @@ void logLine(const char* msg) {
   Serial.print("\"}\n");
 }
 
-bool readAverage(long* out) {
-  long sum = 0;
-  for (uint8_t i = 0; i < CAL_SAMPLES; ++i) {
-    if (!scale.wait_ready_timeout(LOADCELL_TIMEOUT_MS)) return false;
-    sum += scale.read();
+// Averages CAL_SAMPLES raw readings from each cell.
+bool readAverage(long out[2]) {
+  long sum[2] = {0, 0};
+  for (uint8_t n = 0; n < CAL_SAMPLES; ++n) {
+    for (int i = 0; i < 2; ++i) {
+      if (!cells[i].wait_ready_timeout(LOADCELL_TIMEOUT_MS)) return false;
+      sum[i] += cells[i].read();
+    }
   }
-  *out = sum / CAL_SAMPLES;
+  for (int i = 0; i < 2; ++i) out[i] = sum[i] / CAL_SAMPLES;
   return true;
 }
 
@@ -48,19 +63,41 @@ class HwIo : public sentinel::Io {
     Serial.print('\n');
   }
   bool tare() override {
-    long raw;
-    if (!readAverage(&raw)) return false;
-    lc_offset = raw;
-    prefs.putLong("offset", lc_offset);
+    long raw[2];
+    if (!readAverage(raw)) return false;
+    for (int i = 0; i < 2; ++i) {
+      lc_offset[i] = raw[i];
+      prefs.putLong(NVS_OFFSET[i], lc_offset[i]);
+    }
+    cal1_valid = false;
     return true;
   }
-  bool calibrate(float known_g) override {
-    long raw;
-    if (!readAverage(&raw)) return false;
-    float factor = (raw - lc_offset) / known_g;
-    if (factor > -0.5f && factor < 0.5f) return false;  // no measurable change
-    lc_factor = factor;
-    prefs.putFloat("factor", lc_factor);
+  // Step 1: known weight toward cell A. Step 2: toward cell B; solves both factors.
+  bool calibrate(float known_g, int step) override {
+    long raw[2];
+    if (!readAverage(raw)) return false;
+    double delta[2] = {(double)(raw[0] - lc_offset[0]), (double)(raw[1] - lc_offset[1])};
+    if (step == 1) {
+      cal1_delta[0] = delta[0];
+      cal1_delta[1] = delta[1];
+      cal1_g = known_g;
+      cal1_valid = true;
+      return true;
+    }
+    if (!cal1_valid) {
+      logLine("calibration step 2 needs step 1 first");
+      return false;
+    }
+    float factor[2];
+    if (!sentinel::solveTwoCellScale(cal1_delta, cal1_g, delta, known_g, factor)) {
+      logLine("calibration failed: placements too alike, or a cell is not responding");
+      return false;
+    }
+    for (int i = 0; i < 2; ++i) {
+      lc_factor[i] = factor[i];
+      prefs.putFloat(NVS_FACTOR[i], lc_factor[i]);
+    }
+    cal1_valid = false;
     return true;
   }
 };
@@ -223,19 +260,39 @@ void pollKeypad(uint32_t now) {
   }
 }
 
-// ---- load cell -------------------------------------------------------------
-uint32_t last_lc_sample = 0;
+// ---- load cells ------------------------------------------------------------
+long lc_raw[2] = {0, 0};
+bool lc_fresh[2] = {false, false};  // new sample since the last weight report
+bool lc_silent[2] = {false, false};
+uint32_t lc_last_sample[2] = {0, 0};
+const char* const CELL_SILENT[2] = {"load cell A silent; check HX711 DT D18 / SCK D19 / 3V3",
+                                    "load cell B silent; check HX711 DT D13 / SCK D12 / 3V3"};
+const char* const CELL_BACK[2] = {"load cell A responding", "load cell B responding"};
 
+// Reports the summed weight once both cells have a new sample (~10 Hz each).
 void pollLoadCell(uint32_t now) {
-  if (scale.is_ready()) {
-    long raw = scale.read();
-    last_lc_sample = now;
-    if (lc_factor != 0) {
-      core.onLoadCellFault(false, now);
-      core.onWeight((raw - lc_offset) / lc_factor, now);
+  bool fault = false;
+  for (int i = 0; i < 2; ++i) {
+    if (cells[i].is_ready()) {
+      lc_raw[i] = cells[i].read();
+      lc_fresh[i] = true;
+      lc_last_sample[i] = now;
     }
-  } else if (now - last_lc_sample > LOADCELL_TIMEOUT_MS) {
+    bool silent = now - lc_last_sample[i] > LOADCELL_TIMEOUT_MS;
+    if (silent != lc_silent[i]) {
+      lc_silent[i] = silent;
+      logLine(silent ? CELL_SILENT[i] : CELL_BACK[i]);
+    }
+    fault |= silent;
+  }
+  if (fault) {
     core.onLoadCellFault(true, now);
+  } else if (lc_fresh[0] && lc_fresh[1] && calibrated()) {
+    lc_fresh[0] = lc_fresh[1] = false;
+    core.onLoadCellFault(false, now);
+    core.onWeight((lc_raw[0] - lc_offset[0]) / lc_factor[0] +
+                      (lc_raw[1] - lc_offset[1]) / lc_factor[1],
+                  now);
   }
 }
 
@@ -256,27 +313,33 @@ void setup() {
   Wire.setTimeOut(20);  // ms; a stuck bus must not stall the loop for long
   probeKeypad();
 
-  scale.begin(PIN_HX711_DOUT, PIN_HX711_SCK);  // channel A, gain 128
+  cells[0].begin(PIN_HX711_A_DOUT, PIN_HX711_A_SCK);  // channel A, gain 128
+  cells[1].begin(PIN_HX711_B_DOUT, PIN_HX711_B_SCK);
   prefs.begin("sentinel", false);
-  lc_factor = prefs.getFloat("factor", 0);
-  if (prefs.isKey("offset")) {
-    lc_offset = prefs.getLong("offset", 0);
+  // Single-cell calibration from older firmware does not apply to two cells.
+  prefs.remove("offset");
+  prefs.remove("factor");
+  for (int i = 0; i < 2; ++i) lc_factor[i] = prefs.getFloat(NVS_FACTOR[i], 0);
+  if (prefs.isKey(NVS_OFFSET[0]) && prefs.isKey(NVS_OFFSET[1])) {
+    for (int i = 0; i < 2; ++i) lc_offset[i] = prefs.getLong(NVS_OFFSET[i], 0);
   } else {
     // First boot: assume the platform is empty. Re-run TARE from the Pi if not.
     delay(500);
-    long raw;
-    if (readAverage(&raw)) {
-      lc_offset = raw;
-      prefs.putLong("offset", lc_offset);
+    long raw[2];
+    if (readAverage(raw)) {
+      for (int i = 0; i < 2; ++i) {
+        lc_offset[i] = raw[i];
+        prefs.putLong(NVS_OFFSET[i], lc_offset[i]);
+      }
     }
   }
 
   uint32_t now = millis();
-  last_lc_sample = now;
+  lc_last_sample[0] = lc_last_sample[1] = now;
   core.begin(now);
-  if (lc_factor == 0) {
+  if (!calibrated()) {
     core.onLoadCellFault(true, now);
-    logLine("load cell not calibrated: send CALIBRATE with a known weight");
+    logLine("load cells not calibrated: send TARE, then CALIBRATE step 1 and step 2");
   }
 }
 

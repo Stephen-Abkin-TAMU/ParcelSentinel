@@ -141,6 +141,9 @@ class MockHAL(HAL):
             elif cmd == "CALIBRATE" and not args.get("known_g", 0) > 0:
                 return {"type": "ack", "result": "ERROR", "detail": "known_g must be a positive number",
                         "lock_state": self._dev["lock_state"]}
+            elif cmd == "CALIBRATE" and args.get("step") not in (1, 2):
+                return {"type": "ack", "result": "ERROR", "detail": "step must be 1 or 2",
+                        "lock_state": self._dev["lock_state"]}
             elif cmd not in ("PING", "TARE", "CALIBRATE"):
                 return {"type": "ack", "result": "ERROR", "detail": f"unknown cmd {cmd}",
                         "lock_state": self._dev["lock_state"]}

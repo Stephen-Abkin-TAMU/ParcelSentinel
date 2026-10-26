@@ -107,6 +107,9 @@ def test_delivery_scenario_event_order():
 def test_calibration_commands():
     with MockHAL() as hal:
         hal.tare()
-        hal.calibrate(1000)
+        hal.calibrate(1000, step=1)
+        hal.calibrate(1000, step=2)
         with pytest.raises(ValueError):
-            hal.calibrate(0)
+            hal.calibrate(0, step=1)
+        with pytest.raises(ValueError):
+            hal.calibrate(1000, step=3)

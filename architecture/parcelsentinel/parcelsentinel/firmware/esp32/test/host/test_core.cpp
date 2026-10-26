@@ -1,5 +1,6 @@
 // Host unit tests for the firmware core (no board needed). Build and run from
 // firmware/esp32 with the command in README.md.
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +9,7 @@
 
 #include "flat_json.h"
 #include "sentinel_core.h"
+#include "two_cell.h"
 
 using sentinel::Config;
 using sentinel::Core;
@@ -31,7 +33,8 @@ struct FakeIo : sentinel::Io {
   void setBuzzer(bool on) override { buzzer = on; }
   void sendLine(const char* l) override { lines.push_back(l); }
   bool tare() override { return true; }
-  bool calibrate(float) override { return true; }
+  int cal_step = 0;
+  bool calibrate(float, int step) override { cal_step = step; return true; }
 
   // Most recent line containing `needle`, or "".
   std::string last(const char* needle) const {
@@ -246,6 +249,53 @@ static void test_flat_json() {
   CHECK(!sentinel::jsonEscape("0123456789abcdefgh", out, sizeof(out)));
 }
 
+static void test_calibrate_command() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  core.onLine(HB, 0);
+  core.onLine(cmd("CALIBRATE", ",\"known_g\":1000,\"step\":2").c_str(), 1);
+  CHECK(io.cal_step == 2 && io.last("ack").find("\"OK\"") != std::string::npos);
+  io.cal_step = 0;
+  core.onLine(cmd("CALIBRATE", ",\"known_g\":1000").c_str(), 2);  // step missing
+  CHECK(io.cal_step == 0 && io.last("ack").find("step must be 1 or 2") != std::string::npos);
+  core.onLine(cmd("CALIBRATE", ",\"known_g\":1000,\"step\":3").c_str(), 3);
+  CHECK(io.cal_step == 0 && io.last("ack").find("step must be 1 or 2") != std::string::npos);
+  core.onLine(cmd("CALIBRATE", ",\"known_g\":0,\"step\":1").c_str(), 4);
+  CHECK(io.cal_step == 0 && io.last("ack").find("known_g") != std::string::npos);
+}
+
+static bool near(double x, double want) { return fabs(x - want) <= fabs(want) * 1e-4; }
+
+static void test_two_cell_scale() {
+  // Cell A: 420 counts/g; cell B mounted reversed and 10 % less sensitive.
+  const double fa = 420, fb = -378;
+  auto deltas = [&](double grams, double share_a, double out[2]) {
+    out[0] = grams * share_a * fa;
+    out[1] = grams * (1 - share_a) * fb;
+  };
+  double a[2], b[2];
+  float f[2];
+  deltas(1000, 0.8, a);  // step 1: weight toward A
+  deltas(1000, 0.25, b); // step 2: weight toward B
+  CHECK(sentinel::solveTwoCellScale(a, 1000, b, 1000, f) && near(f[0], fa) && near(f[1], fb));
+  deltas(2000, 0.3, b);  // a different weight for step 2 is fine
+  CHECK(sentinel::solveTwoCellScale(a, 1000, b, 2000, f) && near(f[0], fa) && near(f[1], fb));
+  // Then any placement reads the true total.
+  double c[2];
+  deltas(37000, 0.55, c);
+  CHECK(near(c[0] / f[0] + c[1] / f[1], 37000));
+
+  deltas(1000, 0.78, b);  // both placements toward A: can't tell the cells apart
+  CHECK(!sentinel::solveTwoCellScale(a, 1000, b, 1000, f));
+  double dead_a[2] = {420000, 3}, dead_b[2] = {315000, -2};  // cell B not wired
+  CHECK(!sentinel::solveTwoCellScale(dead_a, 1000, dead_b, 1000, f));
+  double zero[2] = {0, 0};
+  CHECK(!sentinel::solveTwoCellScale(zero, 1000, zero, 1000, f));
+  deltas(1000, 0.25, b);
+  CHECK(!sentinel::solveTwoCellScale(a, 0, b, 1000, f));
+}
+
 int main() {
   struct { const char* name; void (*fn)(); } tests[] = {
       {"boot_locked", test_boot_locked},
@@ -259,6 +309,8 @@ int main() {
       {"keypad", test_keypad},
       {"clock_wrap", test_clock_wrap},
       {"flat_json", test_flat_json},
+      {"calibrate_command", test_calibrate_command},
+      {"two_cell_scale", test_two_cell_scale},
   };
   for (auto& t : tests) {
     int before = failures;
