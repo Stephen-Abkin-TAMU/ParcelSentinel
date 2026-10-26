@@ -317,9 +317,12 @@ void setup() {
   cells[1].begin(PIN_HX711_B_DOUT, PIN_HX711_B_SCK);
   prefs.begin("sentinel", false);
   // Single-cell calibration from older firmware does not apply to two cells.
-  prefs.remove("offset");
-  prefs.remove("factor");
-  for (int i = 0; i < 2; ++i) lc_factor[i] = prefs.getFloat(NVS_FACTOR[i], 0);
+  // (isKey guards: the Arduino core logs an error for every missing key.)
+  if (prefs.isKey("offset")) prefs.remove("offset");
+  if (prefs.isKey("factor")) prefs.remove("factor");
+  for (int i = 0; i < 2; ++i) {
+    if (prefs.isKey(NVS_FACTOR[i])) lc_factor[i] = prefs.getFloat(NVS_FACTOR[i], 0);
+  }
   if (prefs.isKey(NVS_OFFSET[0]) && prefs.isKey(NVS_OFFSET[1])) {
     for (int i = 0; i < 2; ++i) lc_offset[i] = prefs.getLong(NVS_OFFSET[i], 0);
   } else {
