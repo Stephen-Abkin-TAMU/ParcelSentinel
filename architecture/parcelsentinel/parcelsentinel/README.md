@@ -1,8 +1,9 @@
 # ParcelSentinel controller
 
 Runs on the Raspberry Pi 5. The ESP32 owns all physical I/O (two load cells/HX711s,
-reed switch, 4x4 keypad, latch MOSFET, LED, buzzer) and talks to the Pi over
-USB serial using newline-delimited JSON (see `hal/protocol.py`).
+reed switch, 4x4 keypad, latch MOSFET, LED, buzzer, and the planned door-winch
+H-bridge) and talks to the Pi over USB serial using newline-delimited JSON
+(see `hal/protocol.py`).
 
 ```
 hal/            hardware abstraction layer
@@ -15,6 +16,7 @@ auth/credentials.py   temporary PINs (SQLite, hashed), lockout, attempt log
 controller/app.py     event handling: PIN check -> unlock, tamper alarm (state machine goes here)
 controller/main.py    daemon entry point
 firmware/esp32/       ESP32 firmware (PlatformIO); see firmware/esp32/README.md
+DOOR_WINCH.md         planned automatic door-close winch: wiring, cycle, protocol, safety
 tools/bringup.py      hardware bring-up checks
 tools/pins.py         create / list / revoke PINs, show attempts
 deploy/parcelsentinel.service   systemd unit
@@ -101,3 +103,13 @@ journalctl -u parcelsentinel -f
 3. Every unlock auto-relocks and is clamped to a maximum duration. The ESP32 firmware enforces this; the Pi also clamps to `max_unlock_s` and runs a backup relock timer (`hal/base.py`).
 4. The ESP32 locks and refuses UNLOCK when it stops hearing the Pi's heartbeat. HAL close, SIGTERM, and crash exit also send LOCK.
 5. Only an acknowledged UNLOCK command from the Pi's deterministic logic opens the latch (today: a valid PIN in `controller/app.py`). The ESP32 never validates PINs, and the VLM never issues commands.
+
+## Door winch (planned)
+
+A DRV8871-driven gear motor will pull the door closed (`DOOR_WINCH.md`). It is
+not implemented yet. When it is, these hold alongside the latch invariants:
+
+1. Only the Pi's deterministic controller sends `CLOSE_DOOR`; the cloud, dashboard and VLM never command the winch.
+2. The winch never unlocks the latch to help the door close, and never runs while the latch is energized.
+3. Every motion is bounded by an ESP32 timeout and aborts on a key press, `WINCH_STOP`, or link loss.
+4. After closing, the ESP32 pays out slack so the door always opens by hand.
