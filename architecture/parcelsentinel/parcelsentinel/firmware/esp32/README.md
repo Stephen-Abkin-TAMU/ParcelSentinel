@@ -37,6 +37,7 @@ header pins. Follows `483 Wiring Diagram.pdf` (project root). Rows marked
 | Keypad I2C adapter SDA / SCL | 21 / 22 | PCF8574 adapter, VCC to 3V3. Optional OLED can share the bus |
 | Status LED | 25 | *Not on diagram.* Via resistor (~330 Ω) to GND. Blinks fast while the Pi is silent |
 | Active buzzer | 33 | *Not on diagram.* HIGH = on |
+| Door winch DRV8871 IN1 / IN2 | 26 / 32 | **Planned, not driven yet.** IN1 = reel in, IN2 = pay out. DRV8871 has internal pull-downs. See [`DOOR_WINCH.md`](../../DOOR_WINCH.md) |
 | USB serial to Pi | UART0 (USB) | 115200 baud |
 
 Strapping pins 0, 2, 5 and 15 and flash pins (6–11) are not used.
@@ -68,6 +69,13 @@ other to the platform, arrow pointing with the load).
 GND, and the module's GND is common with the ESP32 GND. Put the flyback diode
 (1N4007) across the solenoid with the cathode (striped end) on the +12 V side.
 
+**Door winch (planned).** The same 12 V adapter feeds the DRV8871's VM/GND
+screw terminal through a 3 A fuse; use an adapter rated 3 A or more. Leave
+the DRV8871 header's VM pin unconnected (it is 12 V). The DRV8871 has its
+own flyback protection; put 0.1 µF across the motor terminals. Wiring,
+mechanics, the operating cycle and safety rules are in
+[`DOOR_WINCH.md`](../../DOOR_WINCH.md).
+
 ## Behaviour
 
 - **Latch:** de-energized at boot. `UNLOCK` auto-relocks after `min(duration_s, 10 s)`. `LOCK` relocks immediately.
@@ -76,6 +84,7 @@ GND, and the module's GND is common with the ESP32 GND. Put the flyback diode
 - **Package detection:** `weight_g` is the sum of cells A and B, reported once both HX711s have a new sample (~10 Hz). 5-sample moving average. The firmware reports present above 200 g and absent below 100 g, and the reading must stay across the threshold for 500 ms. Detection is disabled (`load_cell_ok:false`) until both cells are calibrated, and while either HX711 is silent (the log names which: `load cell B silent; check HX711 DT D13 / SCK D12 / 3V3`).
 - **Keypad:** scanned over I2C every 10 ms. Digits accumulate (4–8). `#` sends `pin_entered`, and `*` clears. A partial PIN is discarded after 10 s idle. A short chirp sounds per key, and a long beep for a too-short or too-long PIN. **PINs are never checked on the ESP32**; the Pi decides.
 - **State reports** go out on every change and at least every 250 ms.
+- **Door winch (planned, not implemented):** a `CLOSE_DOOR` command will reel in until the reed reads closed, brake, then pay out slack so the door opens freely by hand. It is bounded by a timeout, aborts on any key press, `WINCH_STOP` or link loss, and never runs while the latch is energized. Until then the firmware leaves GPIO26/32 untouched and the DRV8871's pull-downs keep the motor off. Design in [`DOOR_WINCH.md`](../../DOOR_WINCH.md).
 
 ## Build, test, flash
 
