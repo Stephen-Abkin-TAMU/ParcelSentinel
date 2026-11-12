@@ -1,5 +1,10 @@
 # ParcelSentinel prototype design and engineering handoff
 
+November 12 integration handoff: see [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md)
+for the staged hardware/controller/camera integration roadmap and proposed event
+contract. `npm run test:integration` now records an offline baseline. Device
+telemetry, real session timelines and winch actuation remain unimplemented.
+
 
 ## Current camera interface — October 23 design cleanup
 

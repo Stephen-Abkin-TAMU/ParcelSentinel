@@ -18,6 +18,10 @@ See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and
 
 ## Run locally
 
+For the staged hardware-to-website integration work, see
+[the integration plan](docs/INTEGRATION_PLAN.md). Run `npm run test:integration`
+for an offline software baseline; hardware acceptance is tracked separately.
+
 For local hardware lock control, connect the ESP32 running the project's
 `architecture/parcelsentinel/parcelsentinel/firmware/esp32` firmware by USB.
 Stop the `parcelsentinel` controller service first if it is running; the tool

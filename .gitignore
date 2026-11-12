@@ -8,3 +8,4 @@ node_modules/
 .venv/
 __pycache__/
 .camera-pilot/
+device-events.db*
