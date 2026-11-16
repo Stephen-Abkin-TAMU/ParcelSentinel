@@ -18,6 +18,40 @@ See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and
 
 ## Run locally
 
+To connect the Pi's event journal to the website, follow
+[Device uploads](docs/DEVICE_UPLOADS.md). This adds read-only hardware activity
+to Overview; the local controller remains responsible for lock operation.
+
+For the staged hardware-to-website integration work, see
+[the integration plan](docs/INTEGRATION_PLAN.md). Run `npm run test:integration`
+for an offline software baseline; hardware acceptance is tracked separately.
+
+For local hardware lock control, connect the ESP32 running the project's
+`architecture/parcelsentinel/parcelsentinel/firmware/esp32` firmware by USB.
+Stop the `parcelsentinel` controller service first if it is running; the tool
+needs sole use of the serial port. From this repository's root:
+
+```sh
+python -m pip install pyserial
+python scripts/lock_control.py --port /dev/ttyUSB0 lock
+python scripts/lock_control.py --port /dev/ttyUSB0 unlock --seconds 5
+```
+
+On Windows, replace `/dev/ttyUSB0` with the ESP32's port, such as `COM3`.
+Without `--port`, the tool uses `PARCELSENTINEL_SERIAL`, then `/dev/ttyUSB0`.
+Unlock automatically relocks after the granted duration, capped by the
+existing HAL and firmware. Success reports the controller's acknowledgement,
+not independent proof that the mechanical latch moved. Restart the controller
+service after testing. To simulate without hardware or dependencies:
+
+```sh
+python scripts/lock_control.py --mock lock
+python scripts/lock_control.py --mock unlock --seconds 1
+```
+
+This is a trusted local operator tool; see the
+[controller guide](architecture/parcelsentinel/parcelsentinel/README.md#local-lock-control).
+
 Requires a current Node.js installation.
 
 ```sh

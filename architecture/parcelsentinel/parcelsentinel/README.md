@@ -18,6 +18,7 @@ controller/main.py    daemon entry point
 firmware/esp32/       ESP32 firmware (PlatformIO); see firmware/esp32/README.md
 DOOR_WINCH.md         automatic door-close winch: wiring, cycle, protocol, safety, bring-up
 tools/bringup.py      hardware bring-up checks
+tools/lock_control.py local lock/unlock hardware check
 tools/pins.py         create / list / revoke PINs, show attempts
 deploy/parcelsentinel.service   systemd unit
 tests/          pytest suite: mock, serial against a fake ESP32, and end-to-end
@@ -86,6 +87,24 @@ sudo systemctl stop parcelsentinel 2>/dev/null
 .venv/bin/python tools/bringup.py latch --seconds 2 --test-clamp
 .venv/bin/python tools/bringup.py loadcell --known-g 1000  # tare + two-step calibrate, saved on the ESP32
 ```
+
+## Local lock control
+
+Stop the controller service before using this tool: only one process can own
+the ESP32 serial port. Run it as `sentinel` so it can access the serial device.
+This is a local hardware check for a trusted operator; it does not use the
+normal PIN flow. Unlock always ends after a short, capped interval; the Pi and
+ESP32 both enforce relocking.
+
+```bash
+sudo systemctl stop parcelsentinel
+sudo -u sentinel .venv/bin/python tools/lock_control.py unlock --seconds 5
+sudo -u sentinel .venv/bin/python tools/lock_control.py lock
+sudo systemctl start parcelsentinel
+```
+
+For a laptop simulation, use `--mock` before the command. The website and
+camera bridge cannot invoke this tool.
 
 ## Service
 

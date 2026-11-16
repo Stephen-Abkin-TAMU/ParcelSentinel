@@ -45,6 +45,10 @@ def main(argv=None) -> int:
         with create_hal("mock" if args.mock else "real", config=config) as hal:
             if hasattr(hal, "wait_for_link") and not hal.wait_for_link(timeout=5.0):
                 raise RuntimeError("no state received from ESP32")
+            # A state report only proves ESP32 -> Pi communication. After a
+            # reset the first heartbeat may have arrived before firmware boot.
+            # An acknowledged PING establishes the link before UNLOCK.
+            hal.ping()
             if args.action == "lock":
                 if not hal.lock():
                     raise RuntimeError("ESP32 did not confirm lock")

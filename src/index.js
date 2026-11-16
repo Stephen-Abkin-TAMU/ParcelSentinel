@@ -1,10 +1,13 @@
 import { cameraRoute } from './camera.js';
+import { deviceRoute } from './device.js';
 import { authRoute, session } from './auth.js';
 export { CameraEvents } from './camera.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const deviceResponse = await deviceRoute(request, env);
+    if (deviceResponse) return deviceResponse;
 
     const authResponse = await authRoute(request, env);
     if (authResponse) return authResponse;

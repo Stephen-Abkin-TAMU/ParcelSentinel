@@ -215,3 +215,7 @@ dialog h2 { margin-bottom: 16px; }
   .event-grid { display: block; }
   .event, .master { break-inside: avoid; }
 }
+.device-events { list-style: none; padding: 0; max-height: 360px; overflow: auto; }
+.device-events li { padding: 12px 0; border-bottom: 1px solid #dfe5df; overflow-wrap: anywhere; }
+.device-events strong, .device-events span { display: block; }
+.device-events span { color: #64736b; margin-top: 4px; font-size: 13px; }

@@ -14,7 +14,7 @@ let googleScript;
 let nextCursor = null;
 let totalStored = 0;
 function message(text) { $('#message').textContent = text; }
-function loggedIn(value) { document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
+function loggedIn(value) { if (!value) { $('#device-events').replaceChildren(); $('#device-status').textContent = ''; } document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
 async function api(path, options) {
   const response = await fetch(`/api/live/${path}`, { cache: 'no-store', ...options });
   const body = response.status === 204 ? {} : await response.json();
@@ -152,6 +152,7 @@ async function refresh(quiet = false) {
   if (quiet && $('#delete-dialog').open) return;
   if (loading) { if (!quiet) refreshAgain = true; return; }
   const startedAtRevision = revision;
+  void refreshDevice();
   loading = true; $('#workspace').setAttribute('aria-busy', 'true');
   try {
     const [status, data, master] = await Promise.all([api('status'), api('events'), api('master')]);
@@ -232,6 +233,7 @@ async function prepareSignIn() {
 }
 function applyView() {
   const hash = location.hash;
+  $('#device-panel').hidden = hash === '#master' || hash === '#videos' || hash.startsWith('#event-');
   const view = hash === '#master' ? 'master' : hash === '#videos' || hash.startsWith('#event-') ? 'videos' : 'overview';
   const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],master:['Master report','An overview of the latest five saved events.']};
   $('#page-title').textContent = titles[view][0]; $('#page-subtitle').textContent = titles[view][1];
@@ -280,3 +282,33 @@ setInterval(() => { if (!document.hidden && !$('#workspace').hidden) refresh(tru
   try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) { loggedIn(true); await refresh(); } else await prepareSignIn(); }
   catch { $('#signin-status').textContent = 'Could not reach the website. Please try again.'; $('#retry-signin').hidden=false; }
 })();
+
+async function refreshDevice() {
+  if ($('#workspace').hidden) return;
+  const started = revision;
+  try {
+    const response = await fetch('/api/device/events', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Hardware activity is unavailable. Updates will retry automatically.');
+    const data = await response.json();
+    if (started !== revision || $('#workspace').hidden) return;
+    const age = data.lastUpload ? Date.now() - Date.parse(data.lastUpload) : Infinity;
+    $('#device-status').textContent = data.lastUpload
+      ? `${age > 120000 ? 'Uploads delayed' : 'Uploader recently connected'}  -  Last upload ${new Date(data.lastUpload).toLocaleString()}  -  ${data.stored} saved events${data.stored >= data.capacity ? '  -  Archive full' : ''}`
+      : 'No hardware uploads yet. Configure and run the Pi uploader.';
+    const labels = { access_granted: 'Access granted', access_denied: 'Access denied', unlock_result: 'Unlock result',
+      door_opened: 'Door opened', door_closed: 'Door closed', package_placed: 'Package detected', package_removed: 'Package removed',
+      latch_unlocked: 'Latch reported unlocked', latch_locked: 'Latch reported locked', tamper_detected: 'Door opened while locked',
+      tamper_cleared: 'Tamper condition cleared', link_lost: 'Controller link lost', link_restored: 'Controller link restored' };
+    $('#device-events').replaceChildren(...data.events.map(event => {
+      const row = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = labels[event.kind] || 'Hardware event';
+      const detail = document.createElement('span');
+      const info = Object.entries(event.data).map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join('  -  ');
+      detail.textContent = `${new Date(event.occurred_at).toLocaleString()}${info ? '  -  ' + info : ''}`;
+      row.append(title, detail); return row;
+    }));
+  } catch (error) {
+    if (started === revision && !$('#workspace').hidden) $('#device-status').textContent = error.message;
+  }
+}

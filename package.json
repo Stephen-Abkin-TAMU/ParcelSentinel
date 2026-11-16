@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:device": "node --test tests/device.test.mjs",
+    "test:integration": "node scripts/integration-check.mjs",
     "dev": "wrangler dev --var CAMERA_AI_ENABLED:false --var CAMERA_INGEST_ENABLED:false",
     "deploy": "wrangler deploy",
     "test:demo": "node scripts/demo-smoke-test.mjs",

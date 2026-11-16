@@ -32,7 +32,13 @@
     <p id="message" role="status" aria-live="polite"></p>
     <section id="workspace" tabindex="-1" hidden>
       <div class="heading page-heading"><div><p class="eyebrow">Front Door / Reolink</p><h1 id="page-title">Camera activity</h1><p id="page-subtitle" class="muted">Recent clips and their event summaries.</p></div></div>
-      <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first ten seconds. Watch the full clip for context.</p><p>Package sensors and lock hardware are not connected.</p></div></details></section>
+      <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first ten seconds. Watch the full clip for context.</p><p>Hardware events appear in Box activity when the Pi uploader is configured.</p></div></details></section>
+      <section id="device-panel" class="master" aria-labelledby="device-title">
+        <h2 id="device-title">Box activity</h2>
+        <p id="device-status" class="muted" role="status">Loading hardware events - </p>
+        <p class="muted">Recorded sensor and access events. Latch reports do not prove the door is secured. Camera reports are analyzed separately.</p>
+        <ol id="device-events" class="device-events"></ol>
+      </section>
       <section id="stats" class="stats" aria-label="Workspace overview"><div><span>Saved videos</span><strong id="saved-count">—</strong></div><div><span>Event reports</span><strong id="report-count">—</strong></div><div><span>Latest saved event</span><strong id="latest-event">—</strong></div></section>
       <section id="master-panel" class="master" aria-labelledby="master-title" hidden>
         <div class="heading"><div><h2 id="master-title">Latest five videos</h2><p id="master-coverage" class="muted"></p></div><button id="generate-master" disabled>Generate report</button></div>

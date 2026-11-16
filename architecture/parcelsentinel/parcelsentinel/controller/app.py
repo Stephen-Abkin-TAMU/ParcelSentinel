@@ -31,22 +31,32 @@ AUTO_CLOSE_S = 15.0
 
 
 class Controller:
-    def __init__(self, hal: HAL, store: CredentialStore, *, unlock_s: float = 8.0,
+    def __init__(self, hal: HAL, store: CredentialStore, *, unlock_s: float = 8.0, journal=None,
                  auto_close_s: Optional[float] = AUTO_CLOSE_S,
                  clock: Callable[[], float] = time.monotonic) -> None:
         """auto_close_s=None disables the automatic door close."""
         self.hal = hal
         self.store = store
         self.unlock_s = unlock_s
+        self.journal = journal
         self.auto_close_s = auto_close_s
         self._clock = clock
         self._close_due: Optional[float] = None
+
+    def _record(self, kind, data=None, **kwargs):
+        if self.journal is not None:
+            try:
+                self.journal.record(kind, data, **kwargs)
+            except Exception:
+                # Recording must never take down local access control.
+                log.error("Event recording failed; local access control continues")
 
     def handle(self, ev: Event) -> None:
         if ev.type is EventType.PIN_ENTERED:
             self._on_pin(ev.data.get("pin", ""))  # never log the PIN
             return
         log.info("event %s %s", ev.type.value, ev.data or "")
+        self._record(ev.type.value, ev.data, timestamp=ev.ts)
         if ev.type is EventType.TAMPER_DETECTED:
             log.warning("door opened while locked: possible forced entry")
             self.hal.beep(ALARM_BEEP_S)
@@ -92,6 +102,7 @@ class Controller:
         cred = decision.credential
         who = f"credential #{cred.id} ({cred.purpose})" if cred else "no matching credential"
         if not decision.accepted:
+            self._record("access_denied", {"reason": decision.reason})
             if decision.locked_until:
                 log.warning("PIN rejected (%s, %s); keypad locked out until %s", decision.reason,
                             who, time.strftime("%H:%M:%S", time.localtime(decision.locked_until)))
@@ -100,7 +111,9 @@ class Controller:
                 log.warning("PIN rejected (%s, %s)", decision.reason, who)
                 self.hal.beep(REJECT_BEEP_S)
             return
+        self._record("access_granted", {"purpose": cred.purpose})
         granted = self.hal.unlock(self.unlock_s, reason=f"{cred.purpose.upper()}_PIN")
+        self._record("unlock_result", {"confirmed": bool(granted), "duration_s": granted})
         ms = (time.monotonic() - t0) * 1000
         if granted:
             log.info("PIN accepted (%s, use %d/%d); unlocked for %.1fs, %.0f ms after entry",
