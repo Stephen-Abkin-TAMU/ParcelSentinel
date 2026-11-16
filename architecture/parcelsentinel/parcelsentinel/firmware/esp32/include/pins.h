@@ -39,8 +39,8 @@ constexpr int PIN_I2C_SCL = 22;
 constexpr int PIN_LED = 25;     // status LED (via resistor)
 constexpr int PIN_BUZZER = 33;  // active buzzer module, HIGH = on
 
-// Door winch: DRV8871 H-bridge driving the 12 V gear motor. Planned; the
-// firmware does not drive these pins yet (see DOOR_WINCH.md). IN1 HIGH +
+// Door winch: DRV8871 H-bridge driving the 12 V gear motor (DOOR_WINCH.md;
+// driven by HwIo::setWinch in main.cpp). IN1 HIGH +
 // IN2 LOW = reel in (close), IN1 LOW + IN2 HIGH = pay out slack, both HIGH =
 // brake, both LOW = coast (driver sleeps). The DRV8871 has internal
 // pull-downs on IN1/IN2, so the motor stays off while the ESP32 boots.

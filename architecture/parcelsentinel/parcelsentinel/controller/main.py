@@ -59,6 +59,7 @@ def main() -> int:
             ev = hal.wait_event(timeout=0.5)
             if ev is not None:
                 controller.handle(ev)
+            controller.tick()  # timed actions (automatic door close)
     except Exception:
         log.exception("controller crashed")
         return 1

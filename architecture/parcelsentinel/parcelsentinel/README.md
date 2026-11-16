@@ -1,7 +1,7 @@
 # ParcelSentinel controller
 
 Runs on the Raspberry Pi 5. The ESP32 owns all physical I/O (two load cells/HX711s,
-reed switch, 4x4 keypad, latch MOSFET, LED, buzzer, and the planned door-winch
+reed switch, 4x4 keypad, latch MOSFET, LED, buzzer, and the door-winch
 H-bridge) and talks to the Pi over USB serial using newline-delimited JSON
 (see `hal/protocol.py`).
 
@@ -13,10 +13,10 @@ hal/            hardware abstraction layer
   real.py       ESP32-over-USB-serial backend (reader + heartbeat threads)
   mock.py       in-process ESP32 emulation + simulate_*() hooks + demo scenario
 auth/credentials.py   temporary PINs (SQLite, hashed), lockout, attempt log
-controller/app.py     event handling: PIN check -> unlock, tamper alarm (state machine goes here)
+controller/app.py     event handling: PIN check -> unlock, tamper alarm, auto door close (state machine goes here)
 controller/main.py    daemon entry point
 firmware/esp32/       ESP32 firmware (PlatformIO); see firmware/esp32/README.md
-DOOR_WINCH.md         planned automatic door-close winch: wiring, cycle, protocol, safety
+DOOR_WINCH.md         automatic door-close winch: wiring, cycle, protocol, safety, bring-up
 tools/bringup.py      hardware bring-up checks
 tools/pins.py         create / list / revoke PINs, show attempts
 deploy/parcelsentinel.service   systemd unit
@@ -26,7 +26,7 @@ tests/          pytest suite: mock, serial against a fake ESP32, and end-to-end
 
 Events: `DOOR_OPENED/CLOSED`, `PACKAGE_PLACED/REMOVED` (with `weight_g`),
 `LATCH_UNLOCKED/LOCKED`, `TAMPER_DETECTED/CLEARED`, `PIN_ENTERED` (with `pin`;
-never log it), `LINK_LOST/RESTORED`. Motion and person detection come from the
+never log it), `LINK_LOST/RESTORED`, `WINCH_STATE` (with `winch`). Motion and person detection come from the
 camera pipeline, not the HAL.
 
 ## PINs
@@ -104,12 +104,14 @@ journalctl -u parcelsentinel -f
 4. The ESP32 locks and refuses UNLOCK when it stops hearing the Pi's heartbeat. HAL close, SIGTERM, and crash exit also send LOCK.
 5. Only an acknowledged UNLOCK command from the Pi's deterministic logic opens the latch (today: a valid PIN in `controller/app.py`). The ESP32 never validates PINs, and the VLM never issues commands.
 
-## Door winch (planned)
+## Door winch
 
-A DRV8871-driven gear motor will pull the door closed (`DOOR_WINCH.md`). It is
-not implemented yet. When it is, these hold alongside the latch invariants:
+A DRV8871-driven gear motor pulls the door closed (`DOOR_WINCH.md`). The
+controller sends `CLOSE_DOOR` 15 s after a package is placed with the door
+open, unless the door was closed by hand first. These hold alongside the
+latch invariants:
 
 1. Only the Pi's deterministic controller sends `CLOSE_DOOR`; the cloud, dashboard and VLM never command the winch.
-2. The winch never unlocks the latch to help the door close, and never runs while the latch is energized.
-3. Every motion is bounded by an ESP32 timeout and aborts on a key press, `WINCH_STOP`, or link loss.
+2. The winch never unlocks the latch to help the door close, and never reels in while the latch is energized.
+3. Reel-in is bounded by an ESP32 timeout and aborts on a key press, UNLOCK, `WINCH_STOP`, or link loss; every abort releases the line.
 4. After closing, the ESP32 pays out slack so the door always opens by hand.

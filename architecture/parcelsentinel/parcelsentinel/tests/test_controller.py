@@ -100,3 +100,132 @@ def test_demo_scenario_end_to_end(rig):
     assert [e for e in seen if e in (EventType.PACKAGE_PLACED, EventType.PACKAGE_REMOVED)] == \
         [EventType.PACKAGE_PLACED, EventType.PACKAGE_REMOVED]
     assert [a["reason"] for a in store.recent_attempts()] == ["ok", "ok"]
+
+
+# ---- automatic door close (winch) --------------------------------------------
+
+class FakeClock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def auto_rig():
+    hal = MockHAL()
+    store = CredentialStore(":memory:", iterations=1000)
+    clock = FakeClock()
+    ctl = Controller(hal, store, unlock_s=0.3, auto_close_s=15.0, clock=clock)
+    yield hal, ctl, clock
+    hal.close()
+    store.close()
+
+
+def run(hal, ctl, seconds=0.1):
+    """Pump events and tick the controller for `seconds` of real time."""
+    seen = []
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        ev = hal.wait_event(timeout=0.02)
+        if ev:
+            seen.append(ev)
+            ctl.handle(ev)
+        ctl.tick()
+    return seen
+
+
+def test_door_closes_15s_after_package_placed(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.unlock(5, reason="TEST")
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    hal.lock()
+    run(hal, ctl)
+    clock.t += 14.9
+    run(hal, ctl)
+    assert hal.close_door_count == 0 and hal.door_is_open()
+    clock.t += 0.2
+    seen = run(hal, ctl, 0.6)                  # mock reel-in 0.2 s + pay-out 0.2 s
+    assert hal.close_door_count == 1
+    assert not hal.door_is_open() and hal.winch_state() == "IDLE"
+    winch = [e.data["winch"] for e in seen if e.type is EventType.WINCH_STATE]
+    assert winch == ["CLOSING", "PAYING_OUT", "IDLE"]
+    assert not hal.latch_is_unlocked()         # the winch never touches the latch
+
+
+def test_closing_by_hand_cancels_auto_close(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    run(hal, ctl)
+    clock.t += 5
+    hal.simulate_door(False)
+    run(hal, ctl)
+    clock.t += 20
+    run(hal, ctl)
+    assert hal.close_door_count == 0
+
+
+def test_no_auto_close_when_door_already_closed(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.simulate_package(True, 1500)           # door closed: nothing to do
+    run(hal, ctl)
+    clock.t += 20
+    run(hal, ctl)
+    assert hal.close_door_count == 0
+
+
+def test_auto_close_waits_for_latch_relock(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.unlock(10, reason="TEST")
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    run(hal, ctl)
+    clock.t += 16
+    run(hal, ctl)
+    assert hal.close_door_count == 0           # latch still energized
+    hal.lock()
+    run(hal, ctl, 0.6)
+    assert hal.close_door_count == 1 and not hal.door_is_open()
+
+
+def test_disabled_auto_close(rig):
+    hal, store, ctl = rig
+    ctl.auto_close_s = None
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    pump(hal, ctl)
+    ctl.tick()
+    assert hal.close_door_count == 0
+
+
+def test_blocked_door_reports_winch_fault(auto_rig, caplog):
+    hal, ctl, clock = auto_rig
+    hal.winch_blocked = True
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    run(hal, ctl)
+    clock.t += 15.1
+    run(hal, ctl, 0.6)
+    assert hal.winch_state() == "FAULT" and hal.door_is_open()
+    assert "door winch fault" in caplog.text
+    assert not hal.close_door()                # rejected until cleared
+    assert hal.stop_winch()
+    run(hal, ctl)
+    assert hal.winch_state() == "IDLE"
+
+
+def test_keypad_press_aborts_winch(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.winch_close_s = 1.0
+    hal.simulate_door(True)
+    hal.simulate_package(True, 1500)
+    run(hal, ctl)
+    clock.t += 15.1
+    run(hal, ctl, 0.1)
+    assert hal.winch_state() == "CLOSING"
+    hal.simulate_pin("1")                      # someone at the keypad
+    run(hal, ctl, 0.4)
+    assert hal.winch_state() == "IDLE" and hal.door_is_open()

@@ -7,8 +7,11 @@ ESP32 -> Pi
   state       Sent on every change and at least every 250 ms.
               {"type":"state","ts":<ms since ESP32 boot>,"package_present":true,
                "weight_g":1234,"door_open":false,"lock_state":"LOCKED","tamper":false,
-               "load_cell_ok":true}
-              lock_state is "LOCKED" or "UNLOCKED". package_present is decided on
+               "load_cell_ok":true,"winch":"IDLE"}
+              lock_state is "LOCKED" or "UNLOCKED". winch is "IDLE", "CLOSING"
+              (warning beep, reeling in, seating), "PAYING_OUT" (releasing
+              slack) or "FAULT" (latched until WINCH_STOP or the door closes);
+              it is optional on the Pi side so older firmware still parses. package_present is decided on
               the ESP32 (calibrated load cell, 200 g on / 100 g off hysteresis,
               500 ms settle). tamper is set when the door opens while the latch
               is locked and cleared when it closes. load_cell_ok is false while
@@ -36,6 +39,12 @@ Pi -> ESP32
                          with its own scale. Step 1: known weight toward cell A;
                          step 2: toward cell B. Step 2 solves and saves both
                          scales; weight_g is the sum of the two cells.
+              CLOSE_DOOR  door winch: warning beep, reel in until the reed reads
+                          closed, seat, brake, pay out slack (DOOR_WINCH.md).
+                          REJECTED without an established link, while the
+                          latch is energized, with the door closed, while the
+                          winch is busy, or while FAULT is latched.
+              WINCH_STOP  abort: releases the line if reeling, clears FAULT.
   heartbeat   {"type":"heartbeat"} every HardwareConfig.heartbeat_interval_s.
 
 Firmware safety rules (the ESP32 enforces these whatever the Pi sends; see
@@ -46,6 +55,11 @@ firmware/esp32/lib/sentinel/src/sentinel_core.h):
     immediately and answer UNLOCK with REJECTED until the Pi sends a
     heartbeat or another non-UNLOCK message.
   * Malformed or unknown commands never change the latch.
+  * CLOSE_DOOR, like UNLOCK, cannot re-establish a lost link.
+  * The winch never reels in while the latch is energized and never touches
+    the latch. Reel-in is time-limited (FAULT on timeout), and a key press,
+    UNLOCK, WINCH_STOP or link loss aborts it; every abort pays the reeled
+    line back out so the door still opens by hand.
 """
 from __future__ import annotations
 
@@ -55,6 +69,12 @@ from typing import Any, Optional
 
 LOCKED = "LOCKED"
 UNLOCKED = "UNLOCKED"
+
+WINCH_IDLE = "IDLE"
+WINCH_CLOSING = "CLOSING"
+WINCH_PAYING_OUT = "PAYING_OUT"
+WINCH_FAULT = "FAULT"
+WINCH_STATES = (WINCH_IDLE, WINCH_CLOSING, WINCH_PAYING_OUT, WINCH_FAULT)
 
 STATE_FIELDS = ("package_present", "weight_g", "door_open", "lock_state", "tamper")
 
@@ -81,6 +101,8 @@ def decode(line: bytes) -> dict:
             raise ProtocolError(f"state message missing {missing}")
         if msg["lock_state"] not in (LOCKED, UNLOCKED):
             raise ProtocolError(f"bad lock_state {msg['lock_state']!r}")
+        if "winch" in msg and msg["winch"] not in WINCH_STATES:
+            raise ProtocolError(f"bad winch {msg['winch']!r}")
     return msg
 
 

@@ -170,3 +170,63 @@ def test_keypad_pin_unlocks_through_controller(rig):
     assert port.outputs["latch"] is True
     assert [a["reason"] for a in store.recent_attempts()] == ["ok", "unknown"]
     store.close()
+
+
+# ---- automatic door close against the real firmware logic ----------------------
+
+def run_until(hal, ctl, pred, timeout):
+    deadline = time.monotonic() + timeout
+    seen = []
+    while time.monotonic() < deadline:
+        ev = hal.wait_event(timeout=0.02)
+        if ev:
+            seen.append(ev)
+            ctl.handle(ev)
+        ctl.tick()
+        if pred():
+            return seen
+    raise AssertionError(f"timed out; saw {[e.type.value for e in seen]}")
+
+
+@pytest.fixture
+def auto_rig(rig):
+    port, hal = rig
+    store = CredentialStore(":memory:", iterations=1000)
+    ctl = Controller(hal, store, unlock_s=1.0, auto_close_s=0.3)
+    yield port, hal, ctl
+    store.close()
+
+
+def test_package_placed_winches_door_shut(auto_rig):
+    port, hal, ctl = auto_rig
+    port.sim(door_open=True)
+    run_until(hal, ctl, hal.door_is_open, 1.0)
+    port.sim(weight_g=1500)
+    # 0.3 s controller delay, then the firmware's 1 s warning beep, then reel-in.
+    run_until(hal, ctl, lambda: port.outputs["winch"] == "REEL_IN", 3.0)
+    assert hal.winch_state() == "CLOSING" and port.outputs["latch"] is False
+    port.sim(door_open=False)                     # the door reaches the reed
+    seen = run_until(hal, ctl, lambda: port.outputs["winch"] == "PAY_OUT", 1.5)
+    assert EventType.DOOR_CLOSED in [e.type for e in seen]
+    run_until(hal, ctl, lambda: hal.winch_state() == "PAYING_OUT", 1.0)
+
+
+def test_key_press_aborts_reel_in(auto_rig):
+    port, hal, ctl = auto_rig
+    port.sim(door_open=True)
+    run_until(hal, ctl, hal.door_is_open, 1.0)
+    port.sim(weight_g=1500)
+    run_until(hal, ctl, lambda: port.outputs["winch"] == "REEL_IN", 3.0)
+    port.sim(keys="5")
+    run_until(hal, ctl, lambda: port.outputs["winch"] == "PAY_OUT", 1.0)
+    assert hal.door_is_open()
+    run_until(hal, ctl, lambda: hal.winch_state() == "IDLE", 2.0)   # paid back out
+
+
+def test_close_door_rejected_while_unlocked(rig):
+    port, hal = rig
+    port.sim(door_open=True)
+    assert wait_for(hal.door_is_open)
+    assert hal.unlock(2.0, reason="TEST")
+    assert not hal.close_door()
+    assert port.outputs["winch"] == "COAST"

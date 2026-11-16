@@ -8,8 +8,8 @@
 //   {"type":"sim","weight_g":1500}       load-cell reading (fed at 10 Hz)
 //   {"type":"sim","keys":"1234#"}        keypad presses
 //   {"type":"sim","load_cell_fault":true}
-// Simulator-only output: {"type":"sim_out","latch":true,"buzzer":false}
-// whenever the latch or buzzer output changes.
+// Simulator-only output: {"type":"sim_out","latch":true,"buzzer":false,"winch":"COAST"}
+// whenever the latch, buzzer or winch drive changes.
 #include <stdio.h>
 #include <string.h>
 
@@ -34,17 +34,30 @@ void emit(const char* line) {
   fflush(stdout);
 }
 
+const char* driveName(sentinel::WinchDrive d) {
+  switch (d) {
+    case sentinel::WinchDrive::REEL_IN: return "REEL_IN";
+    case sentinel::WinchDrive::PAY_OUT: return "PAY_OUT";
+    case sentinel::WinchDrive::BRAKE: return "BRAKE";
+    case sentinel::WinchDrive::COAST: break;
+  }
+  return "COAST";
+}
+
 struct SimIo : sentinel::Io {
   bool latch = false, buzzer = false;
+  sentinel::WinchDrive winch = sentinel::WinchDrive::COAST;
   void report() {
-    char line[96];
-    snprintf(line, sizeof(line), "{\"type\":\"sim_out\",\"latch\":%s,\"buzzer\":%s}",
-             latch ? "true" : "false", buzzer ? "true" : "false");
+    char line[128];
+    snprintf(line, sizeof(line),
+             "{\"type\":\"sim_out\",\"latch\":%s,\"buzzer\":%s,\"winch\":\"%s\"}",
+             latch ? "true" : "false", buzzer ? "true" : "false", driveName(winch));
     emit(line);
   }
   void setLatch(bool e) override { if (e != latch) { latch = e; report(); } }
   void setLed(bool) override {}
   void setBuzzer(bool on) override { if (on != buzzer) { buzzer = on; report(); } }
+  void setWinch(sentinel::WinchDrive d) override { if (d != winch) { winch = d; report(); } }
   void sendLine(const char* l) override { emit(l); }
   bool tare() override { return true; }
   bool calibrate(float, int) override { return true; }

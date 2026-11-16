@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from .config import HardwareConfig
-from .protocol import LOCKED, UNLOCKED
+from .protocol import LOCKED, UNLOCKED, WINCH_IDLE
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ class EventType(enum.Enum):
     PIN_ENTERED = "pin_entered"        # data: {"pin": "..."}; never log the data
     LINK_LOST = "link_lost"            # ESP32 silent; it locks on its own
     LINK_RESTORED = "link_restored"
+    WINCH_STATE = "winch_state"        # data: {"winch": "IDLE"|"CLOSING"|"PAYING_OUT"|"FAULT"}
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,9 @@ class HAL(ABC):
     def link_up(self) -> bool:
         return self._link_up
 
+    def winch_state(self) -> str:
+        return self._get("winch", WINCH_IDLE)
+
     def snapshot(self) -> dict:
         return {
             "link_up": self.link_up(),
@@ -116,6 +120,7 @@ class HAL(ABC):
             "weight_g": self.weight_g(),
             "latch_unlocked": self.latch_is_unlocked(),
             "tamper": self.tamper(),
+            "winch": self.winch_state(),
         }
 
     def _apply_state(self, update: dict) -> None:
@@ -127,6 +132,7 @@ class HAL(ABC):
                     return  # can't initialize from a partial update (e.g. an ack)
                 self._state = {k: update[k] for k in ("door_open", "package_present", "weight_g",
                                                       "lock_state", "tamper")}
+                self._state["winch"] = update.get("winch", WINCH_IDLE)  # older firmware omits it
                 return
             prev = dict(self._state)
             for k in self._state:
@@ -138,6 +144,8 @@ class HAL(ABC):
                 active = cur[key] == UNLOCKED if key == "lock_state" else bool(cur[key])
                 data = {"weight_g": cur["weight_g"]} if key == "package_present" else {}
                 self._emit(on_true if active else on_false, data)
+        if "winch" in update and prev["winch"] != cur["winch"]:
+            self._emit(EventType.WINCH_STATE, {"winch": cur["winch"]})
 
     def _set_link(self, up: bool) -> None:
         if up == self._link_up:
@@ -236,6 +244,26 @@ class HAL(ABC):
         if step not in (1, 2):
             raise ValueError("step must be 1 or 2")
         self._command("CALIBRATE", known_g=known_g, step=step)
+
+    def close_door(self) -> bool:
+        """Ask the ESP32 to winch the door shut. Returns True if it accepted; the
+        ESP32 then runs the cycle on its own and reports progress in `winch`.
+        Never touches the latch."""
+        try:
+            self._command("CLOSE_DOOR")
+            return True
+        except HALError as e:
+            log.warning("close door not started: %s", e)
+            return False
+
+    def stop_winch(self) -> bool:
+        """Abort the winch (it releases the line if reeling) and clear a FAULT."""
+        try:
+            self._command("WINCH_STOP")
+            return True
+        except HALError as e:
+            log.warning("winch stop not confirmed: %s", e)
+            return False
 
     def _auto_relock(self) -> None:
         log.info("backup relock timer fired")

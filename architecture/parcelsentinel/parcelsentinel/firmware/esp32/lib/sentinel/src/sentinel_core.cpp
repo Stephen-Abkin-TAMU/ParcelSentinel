@@ -21,6 +21,9 @@ Core::Core(Io& io, const Config& cfg) : io_(io), cfg_(cfg) {}
 void Core::begin(uint32_t now) {
   unlocked_ = false;
   io_.setLatch(false);
+  winch_ = Winch::IDLE;
+  drive_ = WinchDrive::COAST;
+  io_.setWinch(WinchDrive::COAST);
   io_.setBuzzer(false);
   io_.setLed(false);
   door_raw_since_ = now;
@@ -49,9 +52,10 @@ void Core::onLine(const char* line, uint32_t now) {
 
   last_rx_ = now;
   link_up_ = true;
-  // An UNLOCK alone can't re-establish a lost link: the Pi must first prove
-  // it is alive with a heartbeat or another command.
-  if (!(cmd && strcmp(cmd, "UNLOCK") == 0)) link_established_ = true;
+  // An UNLOCK or CLOSE_DOOR alone can't re-establish a lost link: the Pi must
+  // first prove it is alive with a heartbeat or another command.
+  bool actuates = cmd && (strcmp(cmd, "UNLOCK") == 0 || strcmp(cmd, "CLOSE_DOOR") == 0);
+  if (!actuates) link_established_ = true;
 
   if (strcmp(type, "heartbeat") == 0) return;
   if (is_command) {
@@ -80,6 +84,8 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       ack(rid, "ERROR", "duration_s must be a positive number");
       return;
     }
+    // Access comes first: stop reeling (and release the line) before unlocking.
+    if (winchReeling()) winchAbort("winch aborted: unlock requested", false, now);
     double ms = dur * 1000.0;
     unlock_ms_ = ms >= cfg_.max_unlock_ms ? cfg_.max_unlock_ms : (uint32_t)ms;
     unlock_at_ = now;
@@ -120,6 +126,31 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
     }
     bool ok = io_.calibrate((float)known, (int)step);
     ack(rid, ok ? "OK" : "ERROR", ok ? nullptr : "calibration failed");
+  } else if (strcmp(cmd, "CLOSE_DOOR") == 0) {
+    if (!link_established_) {
+      ack(rid, "REJECTED", "link not established");
+    } else if (winch_fault_) {
+      ack(rid, "REJECTED", "winch fault; send WINCH_STOP");
+    } else if (winch_ != Winch::IDLE) {
+      ack(rid, "REJECTED", "winch busy");
+    } else if (unlocked_) {
+      ack(rid, "REJECTED", "latch energized");
+    } else if (!door_open_) {
+      ack(rid, "REJECTED", "door already closed");
+    } else {
+      startClose(now);
+      ack(rid, "OK", nullptr);
+    }
+  } else if (strcmp(cmd, "WINCH_STOP") == 0) {
+    winch_fault_ = false;
+    if (winchReeling()) {
+      winchAbort("winch stopped by Pi; releasing line", false, now);
+    } else if (winch_ != Winch::IDLE) {
+      winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+      sendLog("winch stopped by Pi");
+    }
+    dirty_ = true;
+    ack(rid, "OK", nullptr);
   } else {
     ack(rid, "ERROR", "unknown cmd");
   }
@@ -159,6 +190,11 @@ void Core::onDoorRaw(bool open, uint32_t now) {
     if (!unlocked_) tamper_ = true;
   } else {
     tamper_ = false;
+    // Someone closed the door after a winch fault: nothing left to recover.
+    if (winch_fault_ && winch_ == Winch::IDLE) {
+      winch_fault_ = false;
+      sendLog("winch fault cleared: door closed");
+    }
   }
 }
 
@@ -198,6 +234,8 @@ void Core::onLoadCellFault(bool fault, uint32_t now) {
 
 void Core::onKey(char key, uint32_t now) {
   last_key_ = now;
+  // Someone is at the box: never pull the door while they use the keypad.
+  if (winchReeling()) winchAbort("winch aborted: key pressed", false, now);
   if (key >= '0' && key <= '9') {
     if (pin_len_ < cfg_.pin_max_len && pin_len_ < sizeof(pin_) - 1) {
       pin_[pin_len_++] = key;
@@ -253,7 +291,9 @@ void Core::tick(uint32_t now) {
     link_established_ = false;
     setLatch(false, now);
     sendLog("link lost; latch locked");
+    if (winchReeling()) winchAbort("winch aborted: link lost", false, now);
   }
+  tickWinch(now);
   if (unlocked_ && now - unlock_at_ >= unlock_ms_) setLatch(false, now);
   if (pin_len_ && now - last_key_ >= cfg_.pin_idle_ms) clearPin();
   if (buzzing_ && reached(now, buzz_until_)) {
@@ -265,14 +305,132 @@ void Core::tick(uint32_t now) {
   if (dirty_ || now - last_state_ >= cfg_.state_period_ms) sendState(now);
 }
 
+// ---- door winch ------------------------------------------------------------
+
+const char* Core::winchState() const {
+  switch (winch_) {
+    case Winch::WARN:
+    case Winch::REEL:
+    case Winch::SEAT:
+      return "CLOSING";
+    case Winch::BRAKE:
+    case Winch::PAYOUT:
+      return "PAYING_OUT";
+    case Winch::IDLE:
+      break;
+  }
+  return winch_fault_ ? "FAULT" : "IDLE";
+}
+
+bool Core::winchReeling() const {
+  return winch_ == Winch::WARN || winch_ == Winch::REEL || winch_ == Winch::SEAT;
+}
+
+void Core::winchPhase(Winch phase, WinchDrive drive, uint32_t now) {
+  winch_ = phase;
+  winch_since_ = now;
+  if (drive != drive_) {
+    drive_ = drive;
+    io_.setWinch(drive);
+  }
+  dirty_ = true;
+}
+
+void Core::startClose(uint32_t now) {
+  reeled_ms_ = 0;
+  fault_after_payout_ = false;
+  winchPhase(Winch::WARN, WinchDrive::COAST, now);
+  beep(cfg_.winch_warn_ms < cfg_.max_beep_ms ? cfg_.winch_warn_ms : cfg_.max_beep_ms, now);
+  sendLog("winch closing door");
+}
+
+// Stops reeling in. If the motor moved, brake and pay out the same length so
+// the line is as slack as before the close; then IDLE, or FAULT if `fault`.
+void Core::winchAbort(const char* reason, bool fault, uint32_t now) {
+  switch (winch_) {
+    case Winch::IDLE:
+      return;
+    case Winch::WARN:  // the motor never moved
+      winch_fault_ = fault;
+      winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+      break;
+    case Winch::REEL:
+    case Winch::SEAT:
+      reeled_ms_ += now - winch_since_;
+      payout_ms_ = reeled_ms_;
+      fault_after_payout_ = fault;
+      winchPhase(Winch::BRAKE, WinchDrive::BRAKE, now);
+      break;
+    case Winch::BRAKE:
+    case Winch::PAYOUT:  // already releasing the line
+      fault_after_payout_ = fault_after_payout_ || fault;
+      break;
+  }
+  sendLog(reason);
+}
+
+void Core::tickWinch(uint32_t now) {
+  uint32_t elapsed = now - winch_since_;
+  switch (winch_) {
+    case Winch::IDLE:
+      return;
+    case Winch::WARN:
+      if (!door_open_) {
+        winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+        sendLog("winch idle: door closed before the motor started");
+      } else if (unlocked_) {
+        winchAbort("winch aborted: latch energized", false, now);
+      } else if (elapsed >= cfg_.winch_warn_ms) {
+        winchPhase(Winch::REEL, WinchDrive::REEL_IN, now);
+        last_chirp_ = now;
+      }
+      return;
+    case Winch::REEL:
+      if (unlocked_) {
+        winchAbort("winch aborted: latch energized", false, now);
+      } else if (!door_open_) {
+        reeled_ms_ += elapsed;
+        winchPhase(Winch::SEAT, WinchDrive::REEL_IN, now);
+      } else if (elapsed >= cfg_.winch_close_timeout_ms) {
+        winchAbort("winch timeout; door not closed", true, now);
+      } else if (now - last_chirp_ >= cfg_.winch_chirp_ms) {
+        beep(100, now);
+        last_chirp_ = now;
+      }
+      return;
+    case Winch::SEAT:
+      if (elapsed >= cfg_.winch_seat_ms) {
+        reeled_ms_ += elapsed;
+        payout_ms_ = cfg_.winch_payout_ms;
+        fault_after_payout_ = false;
+        winchPhase(Winch::BRAKE, WinchDrive::BRAKE, now);
+        sendLog("winch: door closed; releasing line");
+      }
+      return;
+    case Winch::BRAKE:
+      if (elapsed >= cfg_.winch_brake_ms) winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
+      return;
+    case Winch::PAYOUT:
+      if (elapsed >= payout_ms_) {
+        winch_fault_ = fault_after_payout_;
+        winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+        sendLog(winch_fault_ ? "winch fault; check the door, then send WINCH_STOP"
+                             : "winch idle; line slack");
+      }
+      return;
+  }
+}
+
 void Core::sendState(uint32_t now) {
-  char line[220];
+  char line[256];
   long grams = (long)(weight_ + (weight_ >= 0 ? 0.5f : -0.5f));
   snprintf(line, sizeof(line),
            "{\"type\":\"state\",\"ts\":%lu,\"package_present\":%s,\"weight_g\":%ld,"
-           "\"door_open\":%s,\"lock_state\":\"%s\",\"tamper\":%s,\"load_cell_ok\":%s}",
+           "\"door_open\":%s,\"lock_state\":\"%s\",\"tamper\":%s,\"load_cell_ok\":%s,"
+           "\"winch\":\"%s\"}",
            (unsigned long)now, boolStr(package_present_), grams, boolStr(door_open_),
-           unlocked_ ? "UNLOCKED" : "LOCKED", boolStr(tamper_), boolStr(load_cell_ok_));
+           unlocked_ ? "UNLOCKED" : "LOCKED", boolStr(tamper_), boolStr(load_cell_ok_),
+           winchState());
   io_.sendLine(line);
   dirty_ = false;
   last_state_ = now;

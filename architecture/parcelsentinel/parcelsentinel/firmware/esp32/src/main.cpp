@@ -58,6 +58,16 @@ class HwIo : public sentinel::Io {
   void setLatch(bool energized) override { digitalWrite(PIN_LATCH, energized ? HIGH : LOW); }
   void setLed(bool on) override { digitalWrite(PIN_LED, on ? HIGH : LOW); }
   void setBuzzer(bool on) override { digitalWrite(PIN_BUZZER, on ? HIGH : LOW); }
+  // DRV8871: IN1/IN2 = 1/0 reel in, 0/1 pay out, 1/1 brake, 0/0 coast.
+  void setWinch(sentinel::WinchDrive drive) override {
+    bool in1 = drive == sentinel::WinchDrive::REEL_IN || drive == sentinel::WinchDrive::BRAKE;
+    bool in2 = drive == sentinel::WinchDrive::PAY_OUT || drive == sentinel::WinchDrive::BRAKE;
+    // Drop the pin that turns off first so the bridge never sees a stray state.
+    if (!in1) digitalWrite(PIN_WINCH_IN1, LOW);
+    if (!in2) digitalWrite(PIN_WINCH_IN2, LOW);
+    if (in1) digitalWrite(PIN_WINCH_IN1, HIGH);
+    if (in2) digitalWrite(PIN_WINCH_IN2, HIGH);
+  }
   void sendLine(const char* line) override {
     Serial.print(line);
     Serial.print('\n');
@@ -302,6 +312,11 @@ void setup() {
   // Latch off before anything else; the gate pull-down covers the time before this.
   pinMode(PIN_LATCH, OUTPUT);
   digitalWrite(PIN_LATCH, LOW);
+  // Winch motor off (coast); the DRV8871's IN pull-downs cover the time before this.
+  digitalWrite(PIN_WINCH_IN1, LOW);
+  digitalWrite(PIN_WINCH_IN2, LOW);
+  pinMode(PIN_WINCH_IN1, OUTPUT);
+  pinMode(PIN_WINCH_IN2, OUTPUT);
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_REED, INPUT_PULLUP);

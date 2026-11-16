@@ -1,17 +1,25 @@
 """Event handling for the controller daemon.
 
-Today this covers PIN authentication and alarms. The temporal state machine
-(delivery / retrieval / suspicious classification) will plug in here as well;
-it consumes the same events. Only this deterministic code ever asks the HAL to
-unlock.
+Today this covers PIN authentication, alarms and the automatic door close.
+The temporal state machine (delivery / retrieval / suspicious classification)
+will plug in here as well; it consumes the same events. Only this
+deterministic code ever asks the HAL to unlock or to close the door.
+
+Auto-close: when the load cells report a package placed while the door is
+open, the door is winched shut auto_close_s (15 s) later if it is still open.
+Closing the door by hand cancels it. If the latch is still energized when the
+delay ends, the close waits for the relock (the ESP32 refuses to reel in while
+the latch is energized). The ESP32 owns the motion and its safety limits.
 """
 from __future__ import annotations
 
 import logging
 import time
+from typing import Callable, Optional
 
 from auth import CredentialStore
 from hal import HAL, Event, EventType
+from hal.protocol import WINCH_FAULT
 
 log = logging.getLogger("parcelsentinel")
 
@@ -19,13 +27,20 @@ ACCEPT_BEEP_S = 0.1
 REJECT_BEEP_S = 0.6
 LOCKOUT_BEEP_S = 1.5
 ALARM_BEEP_S = 2.0
+AUTO_CLOSE_S = 15.0
 
 
 class Controller:
-    def __init__(self, hal: HAL, store: CredentialStore, *, unlock_s: float = 8.0) -> None:
+    def __init__(self, hal: HAL, store: CredentialStore, *, unlock_s: float = 8.0,
+                 auto_close_s: Optional[float] = AUTO_CLOSE_S,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        """auto_close_s=None disables the automatic door close."""
         self.hal = hal
         self.store = store
         self.unlock_s = unlock_s
+        self.auto_close_s = auto_close_s
+        self._clock = clock
+        self._close_due: Optional[float] = None
 
     def handle(self, ev: Event) -> None:
         if ev.type is EventType.PIN_ENTERED:
@@ -37,6 +52,39 @@ class Controller:
             self.hal.beep(ALARM_BEEP_S)
         elif ev.type is EventType.LINK_LOST:
             log.warning("ESP32 link lost: no sensor data; ESP32 holds the latch locked")
+        elif ev.type is EventType.PACKAGE_PLACED:
+            self._arm_auto_close()
+        elif ev.type is EventType.DOOR_CLOSED:
+            if self._close_due is not None:
+                log.info("door closed; automatic close cancelled")
+            self._close_due = None
+        elif ev.type is EventType.WINCH_STATE and ev.data.get("winch") == WINCH_FAULT:
+            log.error("door winch fault: the door did not close in time; check for an "
+                      "obstruction (the ESP32 released the line; the door is still open)")
+
+    def tick(self) -> None:
+        """Call regularly from the main loop (every <= 0.5 s)."""
+        due = self._close_due
+        if due is None or self._clock() < due:
+            return
+        if not self.hal.door_is_open():
+            self._close_due = None
+            return
+        if self.hal.latch_is_unlocked():
+            return  # the ESP32 relocks within max_unlock_s; close after that
+        self._close_due = None
+        if self.hal.close_door():
+            log.info("closing the door automatically (%.0fs after the package was placed)",
+                     self.auto_close_s)
+        else:
+            log.error("automatic door close was not started; the door is still open")
+
+    def _arm_auto_close(self) -> None:
+        if self.auto_close_s is None or not self.hal.door_is_open():
+            return
+        self._close_due = self._clock() + self.auto_close_s
+        log.info("package placed with the door open; closing the door in %.0fs",
+                 self.auto_close_s)
 
     def _on_pin(self, pin: str) -> None:
         t0 = time.monotonic()

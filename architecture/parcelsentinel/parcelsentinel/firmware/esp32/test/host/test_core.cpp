@@ -31,6 +31,14 @@ struct FakeIo : sentinel::Io {
   void setLatch(bool e) override { latch = e; if (e) ++latch_writes_on; }
   void setLed(bool on) override { led = on; }
   void setBuzzer(bool on) override { buzzer = on; }
+  sentinel::WinchDrive winch = sentinel::WinchDrive::COAST;
+  std::vector<sentinel::WinchDrive> drives;  // every drive change, in order
+  bool reel_while_latched = false;
+  void setWinch(sentinel::WinchDrive d) override {
+    winch = d;
+    drives.push_back(d);
+    if (d == sentinel::WinchDrive::REEL_IN && latch) reel_while_latched = true;
+  }
   void sendLine(const char* l) override { lines.push_back(l); }
   bool tare() override { return true; }
   int cal_step = 0;
@@ -296,6 +304,182 @@ static void test_two_cell_scale() {
   CHECK(!sentinel::solveTwoCellScale(a, 0, b, 1000, f));
 }
 
+// ---- door winch --------------------------------------------------------------
+
+using sentinel::WinchDrive;
+
+static Config winchCfg() {
+  Config cfg;
+  cfg.winch_warn_ms = 100;
+  cfg.winch_close_timeout_ms = 1000;
+  cfg.winch_seat_ms = 50;
+  cfg.winch_brake_ms = 20;
+  cfg.winch_payout_ms = 300;
+  cfg.winch_chirp_ms = 200;
+  return cfg;
+}
+
+// Steps the clock in 10 ms loops: heartbeat (optional), reed level, tick.
+static void run(Core& core, bool door_open, uint32_t from, uint32_t to, bool hb = true) {
+  for (uint32_t t = from; t < to; t += 10) {
+    if (hb) core.onLine(HB, t);
+    core.onDoorRaw(door_open, t);
+    core.tick(t);
+  }
+}
+
+static bool stateHas(const FakeIo& io, const char* winch) {
+  return io.last("\"type\":\"state\"").find(std::string("\"winch\":\"") + winch + "\"") !=
+         std::string::npos;
+}
+
+// Link up and door open (debounced) by t = 100.
+static void openDoor(Core& core) {
+  core.begin(0);
+  run(core, true, 0, 100);
+}
+
+static void test_winch_boot_coasts() {
+  FakeIo io;
+  Core core(io);
+  core.begin(0);
+  CHECK(io.winch == WinchDrive::COAST && io.drives.size() == 1);
+  CHECK(stateHas(io, "IDLE"));
+}
+
+static void test_winch_close_cycle() {
+  FakeIo io;
+  Core core(io, winchCfg());
+  openDoor(core);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  CHECK(stateHas(io, "CLOSING") && io.buzzer);
+  run(core, true, 100, 190);
+  CHECK(io.winch == WinchDrive::COAST);    // warning beep first, motor still
+  run(core, true, 190, 500);
+  CHECK(io.winch == WinchDrive::REEL_IN);
+  run(core, false, 500, 560);              // reed closes (50 ms debounce)
+  CHECK(!core.doorOpen() && io.winch == WinchDrive::REEL_IN);  // seating
+  run(core, false, 560, 650);
+  CHECK(io.winch == WinchDrive::PAY_OUT && stateHas(io, "PAYING_OUT"));
+  run(core, false, 650, 900);
+  CHECK(io.winch == WinchDrive::PAY_OUT);  // 300 ms of slack
+  run(core, false, 900, 1000);
+  CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::REEL_IN, WinchDrive::BRAKE,
+                                  WinchDrive::PAY_OUT, WinchDrive::COAST};
+  CHECK(io.drives == want);
+  CHECK(io.latch_writes_on == 0);          // the winch never touches the latch
+}
+
+static void test_winch_timeout_faults_and_releases() {
+  FakeIo io;
+  Core core(io, winchCfg());
+  openDoor(core);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+  run(core, true, 100, 1190);              // reeling from 200, never closes
+  CHECK(io.winch == WinchDrive::REEL_IN);
+  run(core, true, 1190, 1250);             // 1000 ms limit reached at 1200
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  CHECK(io.last("\"log\"").find("timeout") != std::string::npos);
+  run(core, true, 1250, 2200);
+  CHECK(io.winch == WinchDrive::PAY_OUT);  // pays out the full 1000 ms it reeled
+  run(core, true, 2200, 2300);
+  CHECK(io.winch == WinchDrive::COAST && stateHas(io, "FAULT"));
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 2300);
+  CHECK(io.last("\"ack\"").find("winch fault") != std::string::npos);
+  core.onLine(cmd("WINCH_STOP").c_str(), 2310);
+  CHECK(stateHas(io, "IDLE"));
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 2320);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+}
+
+static void test_winch_aborts() {
+  {  // key press: release the line, then IDLE (not a fault)
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 400);             // reeled 200 ms
+    core.onKey('1', 400);
+    CHECK(io.winch == WinchDrive::BRAKE);
+    run(core, true, 400, 600);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    run(core, true, 600, 700);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  }
+  {  // UNLOCK: stop reeling, then unlock
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 400);
+    core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 400);
+    CHECK(io.latch && io.winch == WinchDrive::BRAKE);
+    run(core, true, 400, 2000);
+    CHECK(!io.reel_while_latched && io.winch == WinchDrive::COAST);
+  }
+  {  // the Pi goes silent
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_close_timeout_ms = 5000;     // so link loss, not the timeout, stops it
+    Core core(io, cfg);
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 300);
+    run(core, true, 300, 1780, false);     // last heartbeat at 290
+    CHECK(io.winch == WinchDrive::REEL_IN && core.linkUp());
+    run(core, true, 1780, 1850, false);    // link timeout at 1790
+    CHECK(io.winch != WinchDrive::REEL_IN && !core.linkUp());
+    CHECK(io.count("winch aborted: link lost") == 1);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 1850);  // can't revive the link
+    CHECK(io.last("\"ack\"").find("link not established") != std::string::npos);
+  }
+  {  // a key during the warning beep: the motor never moves
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    core.onKey('*', 150);
+    run(core, true, 150, 600);
+    CHECK(io.drives.size() == 1 && stateHas(io, "IDLE"));
+  }
+}
+
+static void test_close_door_rejections() {
+  FakeIo io;
+  Core core(io, winchCfg());
+  core.begin(0);
+  core.onDoorRaw(true, 0);
+  core.onDoorRaw(true, 60);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 70);   // first message ever
+  CHECK(io.last("\"ack\"").find("link not established") != std::string::npos);
+  core.onLine(HB, 80);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 90);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+  CHECK(io.last("\"ack\"").find("latch energized") != std::string::npos);
+  core.onLine(cmd("LOCK").c_str(), 110);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 120);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 130);
+  CHECK(io.last("\"ack\"").find("winch busy") != std::string::npos);
+  run(core, false, 140, 300);                    // closed by hand during the beep
+  CHECK(stateHas(io, "IDLE") && io.drives.size() == 1);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 300);
+  CHECK(io.last("\"ack\"").find("door already closed") != std::string::npos);
+}
+
+static void test_winch_fault_cleared_by_closing_door() {
+  FakeIo io;
+  Core core(io, winchCfg());
+  openDoor(core);
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+  run(core, true, 100, 2300);                    // timeout, release, FAULT
+  CHECK(stateHas(io, "FAULT"));
+  run(core, false, 2300, 2400);
+  CHECK(stateHas(io, "IDLE"));
+}
+
 int main() {
   struct { const char* name; void (*fn)(); } tests[] = {
       {"boot_locked", test_boot_locked},
@@ -311,6 +495,12 @@ int main() {
       {"flat_json", test_flat_json},
       {"calibrate_command", test_calibrate_command},
       {"two_cell_scale", test_two_cell_scale},
+      {"winch_boot_coasts", test_winch_boot_coasts},
+      {"winch_close_cycle", test_winch_close_cycle},
+      {"winch_timeout_faults_and_releases", test_winch_timeout_faults_and_releases},
+      {"winch_aborts", test_winch_aborts},
+      {"close_door_rejections", test_close_door_rejections},
+      {"winch_fault_cleared_by_closing_door", test_winch_fault_cleared_by_closing_door},
   };
   for (auto& t : tests) {
     int before = failures;

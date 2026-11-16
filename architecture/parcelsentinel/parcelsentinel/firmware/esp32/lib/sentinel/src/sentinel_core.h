@@ -13,6 +13,18 @@
 //     REJECTED until the Pi sends some other message (heartbeat/PING/...).
 //   * Malformed or unknown input never changes the latch.
 //   * PINs are only forwarded to the Pi; the ESP32 never validates them.
+//
+// Door winch (DOOR_WINCH.md): CLOSE_DOOR reels the line in until the reed
+// reads closed, seats, brakes, then pays out slack so the door opens by hand.
+//   * begin() coasts the motor; the DRV8871 pull-downs cover the reset window.
+//   * Reel-in never starts or continues while the latch is energized.
+//   * Reel-in is bounded by winch_close_timeout_ms (then FAULT).
+//   * A key press, UNLOCK, WINCH_STOP, link loss or timeout aborts reel-in:
+//     brake, then pay out exactly the reeled time so the line is slack again.
+//   * CLOSE_DOOR is REJECTED without an established link, while the latch is
+//     energized, with the door closed, while busy, or while FAULT is latched
+//     (cleared by WINCH_STOP or by the door closing).
+//   * The winch never touches the latch.
 #pragma once
 
 #include <stddef.h>
@@ -34,7 +46,16 @@ struct Config {
   uint8_t pin_max_len = 8;
   uint32_t pin_idle_ms = 10000;      // partial PIN is discarded after this
   uint32_t max_beep_ms = 2000;
+  // Door winch. winch_payout_ms is T_slack: calibrate it on the real box.
+  uint32_t winch_warn_ms = 1000;           // warning beep before the motor moves
+  uint32_t winch_close_timeout_ms = 30000; // reel-in limit before FAULT
+  uint32_t winch_seat_ms = 250;            // keep reeling after the reed closes
+  uint32_t winch_brake_ms = 100;           // brake before reversing
+  uint32_t winch_payout_ms = 8000;         // slack paid out after a close
+  uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
 };
+
+enum class WinchDrive { COAST, REEL_IN, PAY_OUT, BRAKE };
 
 // Outputs and hardware services provided by main.cpp (or the simulator).
 class Io {
@@ -43,6 +64,7 @@ class Io {
   virtual void setLatch(bool energized) = 0;
   virtual void setLed(bool on) = 0;
   virtual void setBuzzer(bool on) = 0;
+  virtual void setWinch(WinchDrive drive) = 0;  // DRV8871 IN1/IN2
   virtual void sendLine(const char* line) = 0;  // without the trailing '\n'
   // Load-cell calibration (persisted by main.cpp). Return false on failure.
   // The platform sits on two cells, so calibration takes two placements of a
@@ -71,8 +93,17 @@ class Core {
   bool tamper() const { return tamper_; }
   bool linkUp() const { return link_up_; }
   float weight() const { return weight_; }
+  const char* winchState() const;  // "IDLE", "CLOSING", "PAYING_OUT" or "FAULT"
 
  private:
+  enum class Winch { IDLE, WARN, REEL, SEAT, BRAKE, PAYOUT };
+
+  void startClose(uint32_t now);
+  void winchAbort(const char* reason, bool fault, uint32_t now);
+  bool winchReeling() const;
+  void winchPhase(Winch phase, WinchDrive drive, uint32_t now);
+  void tickWinch(uint32_t now);
+
   void handleCommand(const FlatJson& msg, uint32_t now);
   void ack(const char* request_id, const char* result, const char* detail);
   void setLatch(bool unlocked, uint32_t now);
@@ -115,6 +146,16 @@ class Core {
   char pin_[16] = {0};
   uint8_t pin_len_ = 0;
   uint32_t last_key_ = 0;
+
+  // door winch
+  Winch winch_ = Winch::IDLE;
+  WinchDrive drive_ = WinchDrive::COAST;
+  uint32_t winch_since_ = 0;   // start of the current phase
+  uint32_t reeled_ms_ = 0;     // motor time spent reeling in this cycle
+  uint32_t payout_ms_ = 0;     // pay-out length for the current release
+  bool fault_after_payout_ = false;
+  bool winch_fault_ = false;
+  uint32_t last_chirp_ = 0;
 
   // outputs
   bool led_cmd_ = false;

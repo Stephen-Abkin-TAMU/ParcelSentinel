@@ -13,19 +13,27 @@ from typing import Optional
 
 from .base import HAL, EventType, HALError
 from .config import HardwareConfig
-from .protocol import LOCKED, UNLOCKED
+from .protocol import (LOCKED, UNLOCKED, WINCH_CLOSING, WINCH_FAULT, WINCH_IDLE,
+                       WINCH_PAYING_OUT)
 
 log = logging.getLogger(__name__)
 
 
 class MockHAL(HAL):
+    # Emulated winch timing (the real firmware: ~1 s beep + reel time, 8 s pay-out).
+    winch_close_s = 0.2      # until the door reaches the reed (or times out if blocked)
+    winch_payout_s = 0.2
+    winch_blocked = False    # set True to emulate an obstruction -> FAULT
+
     def __init__(self, config: Optional[HardwareConfig] = None, *, door_open: bool = False) -> None:
         super().__init__(config)
         self._sim = threading.RLock()
         self._dev = {"door_open": door_open, "package_present": False, "weight_g": 0,
-                     "lock_state": LOCKED, "tamper": False}
+                     "lock_state": LOCKED, "tamper": False, "winch": WINCH_IDLE}
         self._dev_link = True
         self._fw_timer: Optional[threading.Timer] = None
+        self._winch_timer: Optional[threading.Timer] = None
+        self.close_door_count = 0  # CLOSE_DOOR commands accepted; handy for tests
         self.led = False
         self.beep_count = 0  # handy for tests
         self._link_up = True  # connected from the start; no LINK_RESTORED event
@@ -47,7 +55,10 @@ class MockHAL(HAL):
             # closing the door clears it.
             tamper = (self._dev["lock_state"] == LOCKED) if open_ else False
             tamper = tamper if changed else self._dev["tamper"]
-        self._report(door_open=open_, tamper=tamper)
+            winch = self._dev["winch"]
+            if not open_ and winch == WINCH_FAULT:
+                winch = WINCH_IDLE  # firmware: closing the door clears a winch fault
+        self._report(door_open=open_, tamper=tamper, winch=winch)
 
     def simulate_package(self, present: bool, weight_g: float = 1500) -> None:
         self._report(package_present=present, weight_g=weight_g if present else 0)
@@ -56,6 +67,7 @@ class MockHAL(HAL):
         self._report(tamper=active)
 
     def simulate_pin(self, pin: str) -> None:
+        self._winch_abort()  # firmware: any key press stops a reel-in
         if self._dev_link:
             self._emit(EventType.PIN_ENTERED, {"pin": pin})
 
@@ -65,6 +77,7 @@ class MockHAL(HAL):
             self._dev_link = up
             if not up:
                 self._fw_relock()
+                self._winch_abort()
         self._set_link(up)
         if up:
             self._report()
@@ -106,6 +119,47 @@ class MockHAL(HAL):
         return t
 
     # ---- emulated ESP32 firmware -------------------------------------------
+    def _winch_after(self, delay_s: float, fn, *args) -> None:
+        with self._sim:
+            if self._winch_timer is not None:
+                self._winch_timer.cancel()
+            self._winch_timer = threading.Timer(delay_s, fn, args)
+            self._winch_timer.daemon = True
+            self._winch_timer.start()
+
+    def _winch_reeled(self) -> None:
+        """Reel-in finished: the door reached the reed, or an obstruction timed out."""
+        with self._sim:
+            if self._dev["winch"] != WINCH_CLOSING:
+                return
+            fault = self.winch_blocked
+            changes = {"winch": WINCH_PAYING_OUT}
+            if not fault:
+                changes.update(door_open=False, tamper=False)
+                log.info("[mock esp32] winch closed the door; paying out slack")
+            else:
+                log.warning("[mock esp32] winch timeout; door not closed")
+            self._dev.update(changes)
+            self._winch_after(self.winch_payout_s, self._winch_released, fault)
+        self._report()
+
+    def _winch_released(self, fault: bool) -> None:
+        with self._sim:
+            if self._dev["winch"] != WINCH_PAYING_OUT:
+                return
+            self._dev["winch"] = WINCH_FAULT if fault else WINCH_IDLE
+        self._report()
+
+    def _winch_abort(self) -> None:
+        """Firmware abort: stop reeling and pay the line back out."""
+        with self._sim:
+            if self._dev["winch"] != WINCH_CLOSING:
+                return
+            log.info("[mock esp32] winch aborted; releasing line")
+            self._dev["winch"] = WINCH_PAYING_OUT
+            self._winch_after(self.winch_payout_s, self._winch_released, False)
+        self._report()
+
     def _fw_relock(self) -> None:
         with self._sim:
             if self._fw_timer is not None:
@@ -119,6 +173,7 @@ class MockHAL(HAL):
             if not self._dev_link:
                 raise HALError(f"{cmd}: no ack (link down)")
             if cmd == "UNLOCK":
+                self._winch_abort()  # access first: stop reeling before unlocking
                 granted = min(float(args["duration_s"]), self.config.max_unlock_s)
                 if self._fw_timer is not None:
                     self._fw_timer.cancel()
@@ -138,6 +193,31 @@ class MockHAL(HAL):
                 log.info("[mock esp32] beep %.2fs", args.get("duration_s", 0.1))
             elif cmd == "LED":
                 self.led = bool(args.get("on"))
+            elif cmd == "CLOSE_DOOR":
+                reason = None
+                if self._dev["winch"] == WINCH_FAULT:
+                    reason = "winch fault; send WINCH_STOP"
+                elif self._dev["winch"] != WINCH_IDLE:
+                    reason = "winch busy"
+                elif self._dev["lock_state"] == UNLOCKED:
+                    reason = "latch energized"
+                elif not self._dev["door_open"]:
+                    reason = "door already closed"
+                if reason:
+                    return {"type": "ack", "result": "REJECTED", "detail": reason,
+                            "lock_state": self._dev["lock_state"]}
+                self.close_door_count += 1
+                self._dev["winch"] = WINCH_CLOSING
+                self._winch_after(self.winch_close_s, self._winch_reeled)
+                log.info("[mock esp32] winch closing door")
+            elif cmd == "WINCH_STOP":
+                if self._dev["winch"] == WINCH_CLOSING:
+                    self._winch_abort()
+                elif self._dev["winch"] != WINCH_IDLE:
+                    if self._winch_timer is not None:
+                        self._winch_timer.cancel()
+                        self._winch_timer = None
+                    self._dev["winch"] = WINCH_IDLE
             elif cmd == "CALIBRATE" and not args.get("known_g", 0) > 0:
                 return {"type": "ack", "result": "ERROR", "detail": "known_g must be a positive number",
                         "lock_state": self._dev["lock_state"]}
@@ -156,3 +236,6 @@ class MockHAL(HAL):
             if self._fw_timer is not None:
                 self._fw_timer.cancel()
                 self._fw_timer = None
+            if self._winch_timer is not None:
+                self._winch_timer.cancel()
+                self._winch_timer = None
