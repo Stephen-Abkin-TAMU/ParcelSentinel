@@ -11,7 +11,7 @@ mkdirSync(output, { recursive: true });
 const runId = new Date().toISOString().replace(/[:.]/g, '-');
 const junit = path.join(output, `${runId}-controller.xml`);
 const checks = [
-  ['website', process.execPath, ['--test', '--test-reporter=tap', 'tests/auth.test.mjs', 'tests/camera.test.mjs']],
+  ['website', process.execPath, ['--test', '--test-reporter=tap', 'tests/auth.test.mjs', 'tests/camera.test.mjs', 'tests/device.test.mjs']],
   ['camera-bridge', python, ['-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py']],
   ['controller-and-firmware', python, ['-m', 'pytest', '-q',
     'architecture/parcelsentinel/parcelsentinel/tests', `--junitxml=${junit}`]],

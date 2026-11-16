@@ -1,5 +1,10 @@
 # ParcelSentinel prototype design and engineering handoff
 
+November 16: [Device uploads](DEVICE_UPLOADS.md) implements the simplified
+hardware-to-website milestone: authenticated batched uploads, deduplication and
+a read-only overview feed. Production activation remains pending; camera reports
+continue to use only their existing camera evidence.
+
 November 12 integration handoff: see [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md)
 for the staged hardware/controller/camera integration roadmap and proposed event
 contract. `npm run test:integration` now records an offline baseline. Device

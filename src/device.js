@@ -1,0 +1,89 @@
+import { session } from './auth.js';
+
+const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const fields = {
+  access_granted: ['purpose'], access_denied: ['reason'], unlock_result: ['confirmed', 'duration_s'],
+  door_opened: [], door_closed: [], package_placed: ['weight_g'], package_removed: ['weight_g'],
+  latch_unlocked: [], latch_locked: [], tamper_detected: [], tamper_cleared: [], link_lost: [], link_restored: [],
+};
+export function validateEvent(e) {
+  if (!e || !id(e.event_id) || !id(e.boot_id) || e.schema_version !== 1 ||
+      !Number.isSafeInteger(e.sequence) || e.sequence < 1 || !Number.isFinite(e.monotonic_s) || e.monotonic_s < 0 ||
+      typeof e.occurred_at !== 'string' || !/T.*(?:Z|[+-]\d\d:\d\d)$/.test(e.occurred_at) ||
+      !Number.isFinite(Date.parse(e.occurred_at)) || !Object.hasOwn(fields, e.kind) ||
+      !e.data || typeof e.data !== 'object' || Array.isArray(e.data)) throw new Error('Invalid device event');
+  if (Object.keys(e).some(k => !['event_id','boot_id','schema_version','sequence','monotonic_s','occurred_at','kind','data'].includes(k)) ||
+      Object.keys(e.data).some(k => !fields[e.kind].includes(k))) throw new Error('Unexpected fields');
+  const data = {};
+  for (const key of fields[e.kind]) {
+    const value = e.data[key];
+    if (value === undefined && key === 'weight_g') continue;
+    if (key === 'purpose' && !['delivery', 'retrieval'].includes(value)) throw new Error('Invalid purpose');
+    if (key === 'reason' && !['locked_out','bad_format','unknown','revoked','used_up','expired','wrong_state'].includes(value)) throw new Error('Invalid reason');
+    if (key === 'confirmed' && typeof value !== 'boolean') throw new Error('Invalid confirmation');
+    if (['weight_g', 'duration_s'].includes(key) && (!Number.isFinite(value) || Math.abs(value) > 1e7 || (key === 'duration_s' && (value < 0 || value > 10)))) throw new Error('Invalid measurement');
+    data[key] = value;
+  }
+  return { event_id: e.event_id, boot_id: e.boot_id, schema_version: 1, sequence: e.sequence,
+    monotonic_s: e.monotonic_s, occurred_at: e.occurred_at, kind: e.kind, data };
+}
+export async function deviceRoute(request, env) {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith('/api/device/')) return null;
+  if (path !== '/api/device/events') return json({ error: 'Not found' }, 404);
+  if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed' }, 405);
+  if (request.method === 'POST') {
+    if (typeof env.DEVICE_INGEST_KEY !== 'string' || env.DEVICE_INGEST_KEY.length < 32) return json({ error: 'Device uploads are not configured' }, 503);
+    const supplied = request.headers.get('Authorization') || '';
+    const digest = s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    const [a, b] = await Promise.all([digest(supplied), digest(`Bearer ${env.DEVICE_INGEST_KEY}`)]);
+    let diff = 0; new Uint8Array(a).forEach((v, i) => { diff |= v ^ new Uint8Array(b)[i]; });
+    if (diff) return json({ error: 'Device credential required' }, 401);
+  } else if (!await session(request, env)) return json({ error: 'Sign in required' }, 401);
+  if (!env.CAMERA_EVENTS) return json({ error: 'Storage unavailable' }, 503);
+  // Separate object instance and keys; retains the existing hosting/binding.
+  return env.CAMERA_EVENTS.get(env.CAMERA_EVENTS.idFromName('device-events-v1')).fetch(request);
+}
+
+export async function deviceStorage(request, storage) {
+  if (request.method === 'GET') {
+    const entries = await storage.list({ prefix: 'device-index:', limit: 50 });
+    return json({ events: [...entries.values()], lastUpload: await storage.get('device-last-upload') || null,
+      stored: await storage.get('device-count') || 0, capacity: 100000 });
+  }
+  let events;
+  try {
+    const reader = request.body?.getReader();
+    if (!reader) throw new Error('Missing body');
+    let size = 0; const chunks = [];
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      size += value.length;
+      if (size > 65536) { await reader.cancel(); throw new Error('Batch too large'); }
+      chunks.push(value);
+    }
+    const batch = JSON.parse(await new Blob(chunks).text());
+    if (!Array.isArray(batch.events) || batch.events.length > 50 || Object.keys(batch).some(k => k !== 'events')) throw new Error('Invalid batch');
+    events = batch.events.map(validateEvent);
+    if (new Set(events.map(e => e.event_id)).size !== events.length) throw new Error('Repeated event ID in batch');
+  } catch (error) { return json({ error: error.message }, 400); }
+  return storage.transaction(async tx => {
+    let count = await tx.get('device-count') || 0;
+    const fresh = [];
+    for (const event of events) {
+      const previous = await tx.get(`device-id:${event.event_id}`);
+      if (previous && previous !== JSON.stringify(event)) return json({ error: 'Conflicting event ID' }, 409);
+      if (!previous) fresh.push(event);
+    }
+    if (count + fresh.length > 100000) return json({ error: 'Device archive full; uploads paused' }, 507);
+    for (const event of fresh) {
+      count++;
+      await tx.put(`device-id:${event.event_id}`, JSON.stringify(event));
+      await tx.put(`device-index:${String(1000000000 - count).padStart(10, '0')}`, { ...event, received_at: new Date().toISOString() });
+    }
+    await tx.put('device-count', count);
+    await tx.put('device-last-upload', new Date().toISOString());
+    return json({ accepted: events.map(e => e.event_id) });
+  });
+}

@@ -1,4 +1,5 @@
 import { session as viewer } from './auth.js';
+import { deviceStorage } from './device.js';
 // User-managed camera archive. Private media never enters the static-assets directory.
 export const LIMITS = Object.freeze({ storageBytes: 900_000_000, eventCalls: 100, masterCalls: 10, pageSize: 50, sampleSeconds: 30, videoBytes: 8 * 1024 * 1024, imageBytes: 1024 * 1024 });
 export const REPORT_STYLE = 'activity-v6-direct-actions';
@@ -152,6 +153,7 @@ export function normalizeMaster(text) {
 export class CameraEvents {
   constructor(state, env) { this.storage = state.storage; this.env = env; }
   async fetch(request) {
+    if (new URL(request.url).pathname === '/api/device/events') return deviceStorage(request, this.storage);
     // Recover the first pilot's prose response without another inference call.
     this.reportMigration ||= this.upgradeReportFormat().then(() => this.initializeArchive()).catch(error => { this.reportMigration = null; throw error; });
     await this.reportMigration;

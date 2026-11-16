@@ -175,6 +175,34 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector("#google-signin"))'));
   assert.equal(errors.length, 0, JSON.stringify(errors));
   console.log('PASS: responsive layouts (390/768/1440), mobile menu/dialog, Escape, sign-out navigation to Google login UI, no browser exceptions');
+  // Explicit fixtures exercise the new read-only device feed without production data.
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.deviceFixture = { events: [], lastUpload: null, stored: 0, capacity: 100000 };
+    window.fetch = async url => String(url).includes('/api/device/events')
+      ? Response.json(window.deviceFixture, { status: window.deviceFailure ? 503 : 200 })
+      : Response.json({error:'Offline browser fixture'}, {status:401});
+  ` });
+  await call('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await waitFor('typeof refreshDevice === "function"');
+  await evaluate('loggedIn(true); refreshDevice()');
+  assert.ok(await evaluate('document.querySelector("#device-status").textContent.includes("No hardware uploads")'));
+  await evaluate(`window.deviceFixture = {lastUpload:new Date().toISOString(), stored:1, capacity:100000,
+    events:[{kind:'door_opened',occurred_at:new Date().toISOString(),data:{reason:'<img src=x onerror=alert(1)>'}}]}; refreshDevice()`);
+  assert.equal(await evaluate('document.querySelectorAll("#device-events li").length'),1);
+  assert.equal(await evaluate('document.querySelectorAll("#device-events img").length'),0);
+  for (const width of [390,768,1440]) {
+    await call('Emulation.setDeviceMetricsOverride', {width,height:1000,deviceScaleFactor:1,mobile:width===390});
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+  }
+  await screenshot('08-device-feed-fixture');
+  await evaluate('deviceFixture.lastUpload = new Date(Date.now()-180000).toISOString(); refreshDevice()');
+  assert.ok(await evaluate('document.querySelector("#device-status").textContent.includes("Uploads delayed")'));
+  await evaluate('window.deviceFailure=true; refreshDevice()');
+  assert.ok(await evaluate('document.querySelector("#device-status").textContent.includes("unavailable")'));
+  await evaluate('loggedIn(false)');
+  assert.equal(await evaluate('document.querySelectorAll("#device-events li").length'),0);
+  assert.equal(errors.length,0,JSON.stringify(errors));
+  console.log('PASS: device feed empty/populated/delayed/error/sign-out states, safe text and mobile widths (fixtures)');
   console.log(`Screenshots and downloaded reports: ${output}`);
 } finally {
   ws?.close(); chrome.kill(); await new Promise(done => server.close(done));

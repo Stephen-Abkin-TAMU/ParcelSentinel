@@ -18,6 +18,10 @@ See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and
 
 ## Run locally
 
+To connect the Pi's event journal to the website, follow
+[Device uploads](docs/DEVICE_UPLOADS.md). This adds read-only hardware activity
+to Overview; the local controller remains responsible for lock operation.
+
 For the staged hardware-to-website integration work, see
 [the integration plan](docs/INTEGRATION_PLAN.md). Run `npm run test:integration`
 for an offline software baseline; hardware acceptance is tracked separately.
