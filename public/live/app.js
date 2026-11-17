@@ -100,12 +100,15 @@ function renderReport(panel, event) {
       get('.observations').append(item);
     }
     for (const uncertainty of report.uncertainties) { const item = document.createElement('li'); item.textContent = uncertainty; get('.uncertainties').append(item); }
-    get('.provenance').textContent = `${report.provenance} · AI interpretation, not yet reviewed · Sample times: ${event.frameSeconds.join(', ')}s. AI input was sampled images.`;
+    const analysisInconclusive = report.format === 'inconclusive';
+    get('.provenance').textContent = analysisInconclusive
+      ? 'Visual analysis inconclusive · Camera person alert'
+      : `${report.provenance} · AI interpretation, not yet reviewed · Sample times: ${event.frameSeconds.join(', ')}s. AI input was sampled images.`;
     const alertEvidence = report.alertEvidence || report.doorEvidence;
     if (alertEvidence) get('.provenance').textContent += ` ${alertEvidence}`;
     download.hidden = false;
     download.onclick = () => {
-      const content = [`ParcelSentinel camera event`, `${event.camera} | ${event.timestamp}`, `Camera detector: ${event.detection}`, `Original clip: ${event.durationSeconds}s`, `AI interpretation (${report.model}; not reviewed)`, ...(report.revisionSource ? [report.revisionSource] : []), report.summary, ...(alertEvidence ? [alertEvidence] : []), ...report.observations.map(o => `${o.atSeconds}s: ${o.description}`), 'Limitations:', ...report.uncertainties, `Sampled frames: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`].join('\n\n');
+      const content = [`ParcelSentinel camera event`, `${event.camera} | ${event.timestamp}`, `Camera detector: ${event.detection}`, `Original clip: ${event.durationSeconds}s`, analysisInconclusive ? 'Visual analysis inconclusive' : `AI interpretation (${report.model}; not reviewed)`, ...(report.revisionSource ? [report.revisionSource] : []), report.summary, ...(alertEvidence ? [alertEvidence] : []), ...report.observations.map(o => `${o.atSeconds}s: ${o.description}`), 'Limitations:', ...report.uncertainties, `Sampled frames: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`].join('\n\n');
       downloadText(content, `camera-event-${event.id.slice(0, 12)}.txt`);
     };
   }

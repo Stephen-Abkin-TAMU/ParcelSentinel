@@ -407,6 +407,20 @@ test('an ingestion-authorized recovery can retry a failed Front Door report once
   assert.equal((await retry()).duplicate, true);
   assert.equal(attempts, 2);
 });
+test('failed recovery saves an explicitly inconclusive camera report', async () => {
+  const {env} = setup({AI: {async run() { return {response: 'incomplete'}; }}});
+  const first = await (await cameraRoute(upload(env),env)).json();
+  assert.equal(first.reportStatus, 'failed');
+  const retry = await reanalyze(env);
+  retry.headers.set('Prefer', 'retry-failed-report');
+  const result = await (await cameraRoute(retry,env)).json();
+  assert.equal(result.reportStatus, 'ready');
+  assert.equal(result.inconclusive, true);
+  const cookie = await signIn(env);
+  const {events} = await (await cameraRoute(getPrivate('events',cookie),env)).json();
+  assert.equal(events[0].report.format, 'inconclusive');
+  assert.doesNotMatch(events[0].report.summary, /THIEF/);
+});
 test('reanalysis respects daily budget and deletion while inference runs', async () => {
   const {env,storage} = setup(); const cookie = await signIn(env);
   const {id} = await (await cameraRoute(upload(env),env)).json();

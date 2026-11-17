@@ -59,6 +59,8 @@ The explicitly invoked `--reanalyze-existing` bridge option performs a one-time 
 For a failed Front Door report, an authorized reanalysis request with
 `Prefer: retry-failed-report` can run a plain description once per version.
 It uses the same daily budget and leaves completed reports alone.
+If recovery still fails, the report shows the camera's person alert and marks
+the visual analysis inconclusive.
 
 ```sh
 .venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 0 --reanalyze-existing

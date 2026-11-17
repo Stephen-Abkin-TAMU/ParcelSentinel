@@ -2,7 +2,7 @@ import { session as viewer } from './auth.js';
 import { deviceStorage } from './device.js';
 // User-managed camera archive. Private media never enters the static-assets directory.
 export const LIMITS = Object.freeze({ storageBytes: 900_000_000, eventCalls: 100, masterCalls: 10, pageSize: 50, sampleSeconds: 30, videoBytes: 8 * 1024 * 1024, imageBytes: 1024 * 1024 });
-export const REPORT_STYLE = 'activity-v11-front-door-tampering';
+export const REPORT_STYLE = 'activity-v12-front-door-tampering';
 export const MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
 const GENERAL_REPORT_STYLE = 'activity-v6-direct-actions';
 const PACKAGE_MOVEMENT_STYLE = 'activity-v8-front-door-package-movement';
@@ -23,7 +23,7 @@ async function budget(tx, kind) {
 const publicEvent = event => {
   const { reportDraft, accountedBytes, doorCheck, keypadCheck, recoveryAttempted, ...result } = event;
   if (result.reportStatus === 'ready' && !result.report?.summary?.startsWith('THIEF!') &&
-      [GENERAL_REPORT_STYLE, 'activity-v7-front-door', PACKAGE_MOVEMENT_STYLE, 'activity-v9-front-door-activity', 'activity-v10-front-door-tampering', REPORT_STYLE].includes(result.report?.style)) {
+      [GENERAL_REPORT_STYLE, 'activity-v7-front-door', PACKAGE_MOVEMENT_STYLE, 'activity-v9-front-door-activity', 'activity-v10-front-door-tampering', 'activity-v11-front-door-tampering', REPORT_STYLE].includes(result.report?.style)) {
     try { result.report = { ...result.report, summary: conciseActivity(result.report.summary) }; } catch { /* Preserve the saved result if it cannot be reformatted safely. */ }
   }
   return result;
@@ -123,6 +123,17 @@ function recoveryInput(image) {
     { role: 'user', content: 'What clear physical action is visible? Focus on the cabinet or the person closest to it. If the view is blocked or the action is unclear, say “No clear cabinet activity is visible.” Give one complete sentence with no heading, timestamps, or frame references.' }
   ];
   return input;
+}
+
+function parseRecoveryReport(text, times) {
+  // Some responses contain a complete opening description followed by bullets.
+  const description = typeof text === 'string'
+    ? text.split(/\r?\n[ \t]*(?:[-*•]\s+|#{1,6}\s+)/, 1)[0]
+        .replace(/^\s*(?:\*\*)?Summary:(?:\*\*)?\s*/i, '')
+    : text;
+  const report = parseReport(description, times);
+  report.summary = conciseActivity(report.summary);
+  return report;
 }
 
 // Keep complete, concise sentences; never publish a frame-by-frame story or a cut-off tail.
@@ -326,8 +337,9 @@ export class CameraEvents {
     const ids = [...(await tx.list({ prefix: 'index:', limit: 5 })).values()];
     const records = ids.length ? await tx.get(ids.map(id => `event:${id}`)) : new Map();
     return ids.map(id => records.get(`event:${id}`)).filter(Boolean).reverse()
-      .map(e => ({ id: e.id, camera: e.camera, timestamp: e.timestamp, status: e.reportStatus,
-        summary: e.reportStatus === 'ready' ? publicEvent(e).report?.summary || '' : '' }));
+      .map(e => ({ id: e.id, camera: e.camera, timestamp: e.timestamp,
+        status: e.report?.format === 'inconclusive' ? 'inconclusive' : e.reportStatus,
+        summary: e.reportStatus === 'ready' && e.report?.format !== 'inconclusive' ? publicEvent(e).report?.summary || '' : '' }));
   }
   async fingerprint(sources) {
     return hex(await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify({ style: GENERAL_REPORT_STYLE, sources }))));
@@ -504,7 +516,7 @@ export class CameraEvents {
     if (result === 'full') return json({ error: 'Storage is full. Delete saved clips to make room. Existing clips are retained.', code: 'storage_full' }, 507);
     if (backgroundReport) return json({ id, reportStatus: 'queued' }, 201);
     const generated = await this.generateEvent(id);
-    return json({ id, reportStatus: generated.reportStatus || 'queued' }, 201);
+    return json({ id, reportStatus: generated.reportStatus || 'queued', ...(generated.inconclusive ? { inconclusive: true } : {}) }, 201);
   }
   async generateEvent(id) {
     if (this.env.CAMERA_AI_ENABLED !== 'true' || !this.env.AI) return { processed: false, reportStatus: 'queued' };
@@ -521,17 +533,20 @@ export class CameraEvents {
     });
     if (!event) return { processed: false, reportStatus: 'queued' };
     const meta = event;
+    const recovering = event.recoveryAttempted === meta.analysisVersion;
     const image = await this.storage.get(`frames:${id}`);
     if (image) {
       let responseText;
       try {
-        const recovering = event.recoveryAttempted === meta.analysisVersion;
         const input = recovering ? recoveryInput(image) : activityInput(image, meta.camera, meta.frameSeconds);
         const result = await this.env.AI.run(MODEL, input);
         responseText = result.response;
-        event.report = { ...parseReport(responseText, meta.frameSeconds), style: meta.analysisVersion };
-        if (isFrontDoor(meta.camera) && !recovering) applyFrontDoorActivity(event);
-        else event.report.summary = conciseActivity(event.report.summary);
+        const report = recovering ? parseRecoveryReport(responseText, meta.frameSeconds) : parseReport(responseText, meta.frameSeconds);
+        event.report = { ...report, style: meta.analysisVersion };
+        if (!recovering) {
+          if (isFrontDoor(meta.camera)) applyFrontDoorActivity(event);
+          else event.report.summary = conciseActivity(event.report.summary);
+        }
         event.reportStatus = 'ready';
       } catch {
         // Failed calls consume the daily allowance; no automatic retries.
@@ -545,6 +560,19 @@ export class CameraEvents {
       event.reportStatus = 'failed';
       event.reportError = 'The clip is saved, but the sampled frames could not be loaded.';
     }
+    if (recovering && event.reportStatus === 'failed') {
+      event.reportStatus = 'ready';
+      event.report = {
+        summary: 'The Front Door camera detected a person. The model could not produce a reliable description of the cabinet activity.',
+        observations: [],
+        uncertainties: ['Review the original clip for the interaction.'],
+        provenance: 'Camera alert and analysis status',
+        model: MODEL,
+        style: meta.analysisVersion,
+        format: 'inconclusive'
+      };
+      delete event.reportError;
+    }
     event.reportFinishedAt = new Date().toISOString();
     await this.storage.transaction(async tx => {
       if (await tx.get(`event:${id}`) && !await tx.get(`deleted:${id}`)) {
@@ -552,7 +580,8 @@ export class CameraEvents {
         if (event.reportStatus === 'ready') { const archive = await tx.get('archive'); archive.ready++; await tx.put('archive', archive); }
       }
     });
-    return { processed: true, id, reportStatus: event.reportStatus };
+    return { processed: true, id, reportStatus: event.reportStatus,
+      ...(event.report?.format === 'inconclusive' ? { inconclusive: true } : {}) };
   }
   async media(request, id, type) {
     const event = await this.storage.get(`event:${id}`);
