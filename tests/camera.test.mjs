@@ -317,10 +317,10 @@ test('event inference carries exact image bytes and applies the cabinet context 
   assert.equal((await (await cameraRoute(upload(env, 1, { ...metadata, camera: 'Side Yard' }),env)).json()).reportStatus, 'ready');
   assert.match(inputs[0], /Front Door camera/);
   assert.match(inputs[0], /wooden cabinet is ParcelSentinel and its keypad is on top/);
-  assert.match(inputs[0], /Reaching into the open cabinet with a package and stepping back empty-handed/);
-  assert.match(inputs[0], /Pulling a package out shows removal/);
-  assert.match(inputs[0], /Walking past without touching the cabinet/);
-  assert.match(inputs[0], /if the person uses it, omit that tampering prefix/);
+  assert.match(inputs[0], /Follow the person's hands and any package/);
+  assert.match(inputs[0], /a delivery, removal, or other motion as observed/);
+  assert.match(inputs[0], /walk-by with no contact/);
+  assert.match(inputs[0], /while the visible keypad stays untouched/);
   assert.match(inputs[1], /action or gesture/);
   assert.doesNotMatch(inputs[1], /ParcelSentinel|Front Door/);
 });
@@ -387,6 +387,25 @@ test('reanalysis requires ingestion auth, preserves video, and runs once per ver
   assert.equal((await (await cameraRoute(await reanalyze(env),env)).json()).deleted,true);
   assert.equal((await (await cameraRoute(await reanalyze(env,99),env)).json()).missing,true);
   assert.equal(calls(),2); assert.equal((await storage.get('archive')).stored,0);
+});
+test('an ingestion-authorized recovery can retry a failed Front Door report once', async () => {
+  let attempts = 0;
+  const {env} = setup({AI: {async run(model, input) {
+    attempts++;
+    if (attempts === 1) return {response: 'No complete evidence in this response'};
+    assert.match(input.messages[1].content, /What clear physical action is visible/);
+    return {response: 'No clear cabinet activity is visible.'};
+  }}});
+  const first = await (await cameraRoute(upload(env),env)).json();
+  assert.equal(first.reportStatus, 'failed');
+  const retry = async () => {
+    const request = await reanalyze(env);
+    request.headers.set('Prefer', 'retry-failed-report');
+    return (await cameraRoute(request,env)).json();
+  };
+  assert.equal((await retry()).reportStatus, 'ready');
+  assert.equal((await retry()).duplicate, true);
+  assert.equal(attempts, 2);
 });
 test('reanalysis respects daily budget and deletion while inference runs', async () => {
   const {env,storage} = setup(); const cookie = await signIn(env);

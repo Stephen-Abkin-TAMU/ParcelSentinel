@@ -56,6 +56,10 @@ depend on the Pi journal feed.
 
 The explicitly invoked `--reanalyze-existing` bridge option performs a one-time read-only inbox scan (up to 50 matching messages). It resubmits original bytes and newly upright samples to `POST /api/live/reports/reanalyze`. This endpoint requires the ingestion credential and enabled ingestion, cannot read media, and cannot create missing events or restore tombstones. Identical video digest plus matching camera/timestamp are required. Only an outdated analysis version is replaced, once per version; repeats do not spend another AI call. Pending analyses cannot be replaced. Daily budgets still apply, excess work queues, and deletions during inference win. The old incorrect report is cleared while replacement is queued; original video bytes stay untouched. A reanalysis scan uses temporary local dedup state, preserving the continuous bridge's database. Do not use it with `--watch`.
 
+For a failed Front Door report, an authorized reanalysis request with
+`Prefer: retry-failed-report` can run a plain description once per version.
+It uses the same daily budget and leaves completed reports alone.
+
 ```sh
 .venv/bin/python scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 0 --reanalyze-existing
 ```
