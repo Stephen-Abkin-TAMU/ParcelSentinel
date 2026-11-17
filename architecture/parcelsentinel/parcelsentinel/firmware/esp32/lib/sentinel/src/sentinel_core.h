@@ -15,7 +15,8 @@
 //   * PINs are only forwarded to the Pi; the ESP32 never validates them.
 //
 // Door winch (DOOR_WINCH.md): CLOSE_DOOR reels the line in until the reed
-// reads closed, seats, brakes, then pays out slack so the door opens by hand.
+// reads closed, seats, brakes, then pays out for as long as it reeled in
+// (reel + seat time), so the line is as slack as before and the door opens by hand.
 //   * begin() coasts the motor; the DRV8871 pull-downs cover the reset window.
 //   * Reel-in never starts or continues while the latch is energized.
 //   * Reel-in is bounded by winch_close_timeout_ms (then FAULT).
@@ -52,12 +53,11 @@ struct Config {
   uint8_t pin_max_len = 8;
   uint32_t pin_idle_ms = 10000;      // partial PIN is discarded after this
   uint32_t max_beep_ms = 2000;
-  // Door winch. winch_payout_ms is T_slack: calibrate it on the real box.
+  // Door winch. After a close it pays out the reeled time (no fixed T_slack).
   uint32_t winch_warn_ms = 1000;           // warning beep before the motor moves
   uint32_t winch_close_timeout_ms = 30000; // reel-in limit before FAULT
   uint32_t winch_seat_ms = 250;            // keep reeling after the reed closes
   uint32_t winch_brake_ms = 100;           // brake before reversing
-  uint32_t winch_payout_ms = 8000;         // slack paid out after a close
   uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
   uint32_t winch_release_max_ms = 30000;   // cap on a WINCH_RELEASE pay-out
   uint32_t winch_jog_max_ms = 5000;        // cap on a manual WINCH_JOG

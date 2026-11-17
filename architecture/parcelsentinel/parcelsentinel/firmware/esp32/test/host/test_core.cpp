@@ -314,7 +314,6 @@ static Config winchCfg() {
   cfg.winch_close_timeout_ms = 1000;
   cfg.winch_seat_ms = 50;
   cfg.winch_brake_ms = 20;
-  cfg.winch_payout_ms = 300;
   cfg.winch_chirp_ms = 200;
   return cfg;
 }
@@ -362,9 +361,10 @@ static void test_winch_close_cycle() {
   CHECK(!core.doorOpen() && io.winch == WinchDrive::REEL_IN);  // seating
   run(core, false, 560, 650);
   CHECK(io.winch == WinchDrive::PAY_OUT && stateHas(io, "PAYING_OUT"));
-  run(core, false, 650, 900);
-  CHECK(io.winch == WinchDrive::PAY_OUT);  // 300 ms of slack
-  run(core, false, 900, 1000);
+  // Reeled ~200..600 (reel + seat) = ~400 ms, so it pays out ~400 ms after the brake.
+  run(core, false, 650, 1000);
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  run(core, false, 1000, 1100);
   CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
   std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::REEL_IN, WinchDrive::BRAKE,
                                   WinchDrive::PAY_OUT, WinchDrive::COAST};

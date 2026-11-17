@@ -446,7 +446,7 @@ void Core::tickWinch(uint32_t now) {
     case Winch::SEAT:
       if (elapsed >= cfg_.winch_seat_ms) {
         reeled_ms_ += elapsed;
-        payout_ms_ = cfg_.winch_payout_ms;
+        payout_ms_ = reeled_ms_;  // unwind what was wound: the line ends as slack as it started
         fault_after_payout_ = false;
         winchPhase(Winch::BRAKE, WinchDrive::BRAKE, now);
         sendLog("winch: door closed; releasing line");

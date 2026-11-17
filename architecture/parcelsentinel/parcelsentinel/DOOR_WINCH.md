@@ -4,7 +4,7 @@
 The hardware is wired (`firmware/esp32/include/pins.h`,
 `Diagrams/5-wiring-diagram.svg`). The ESP32 firmware runs the winch cycle and
 the Pi controller triggers it. Host tests, simulator tests and the ESP32
-build pass. Bench values (current limit, `T_slack`) still need calibrating on
+build pass. Bench values (current limit) still need calibrating on
 the real hardware; see the bring-up checklist.
 
 **Trigger (team decision):** when the load cells report a package placed
@@ -94,12 +94,14 @@ is still required.
    short chirp every second.
 3. Continue 250 ms so the door seats on the latch.
 4. **Brake** (both HIGH) for 100 ms.
-5. **Pay out** (IN2 HIGH) for `T_slack`, leaving enough line for the door to
-   swing fully open by hand.
+5. **Pay out** (IN2 HIGH) for as long as it reeled in (steps 2 and 3), so the
+   line is as slack as it was with the door open and the door can swing fully
+   open by hand.
 6. **Idle** (both LOW, coast). The latch holds the door; the line is slack.
 
-The reed switch is the reference point at the start of every pay-out, so
-timing does not drift and no encoder is needed.
+Paying out the reeled time returns the spool to where it started, so no
+encoder or separate slack calibration is needed. On the real box (2026-11-17)
+a full close took about 17–18 s of reeling at 10 RPM.
 
 **Aborts:** a key press, an UNLOCK, `WINCH_STOP`, loss of the Pi link, or the
 30 s reel-in timeout stops reel-in. The ESP32 brakes, then pays out exactly as
@@ -107,13 +109,11 @@ long as it reeled in, so the line is as slack as before and the door still
 opens by hand. A timeout then latches `FAULT`; the other aborts return to
 `IDLE`.
 
-**Calibrating `T_slack`:** with the door closed, run pay-out and time how
-long it takes to free enough line to open the door fully, then add about 20%.
-Keep it shorter than the time to unwind the whole spool, so the line never
-winds back on in the wrong direction. Set it as `winch_payout_ms` in
-`Config` (`firmware/esp32/lib/sentinel/src/sentinel_core.h`, default
-8000 ms placeholder) and reflash. The other timings (`winch_warn_ms`,
-`winch_close_timeout_ms`, `winch_seat_ms`, `winch_brake_ms`) live there too.
+**Spool setup:** with the door fully open, leave a few turns on the spool so
+paying out the reeled time never unwinds past the tie point. The timings
+(`winch_warn_ms`, `winch_close_timeout_ms`, `winch_seat_ms`,
+`winch_brake_ms`) live in `Config`
+(`firmware/esp32/lib/sentinel/src/sentinel_core.h`).
 
 ## Protocol
 
@@ -149,8 +149,8 @@ fault) for laptop runs.
    pull-downs during reset; the firmware drives both LOW first thing in
    `setup()`, and `Core::begin()` coasts the motor.
 3. **Bounded motion.** Reel-in stops after 30 s if the reed switch has not
-   closed, releases the line, and reports `FAULT`. Pay-out is fixed at
-   `T_slack` (or the reeled time after an abort).
+   closed, releases the line, and reports `FAULT`. Pay-out always equals the
+   reeled time, after a close or an abort.
 4. **Abort on people.** Any keypad key press stops reel-in. So do UNLOCK, the
    link watchdog (no message from the Pi for 1.5 s) and `WINCH_STOP`. Every
    abort releases the line rather than leaving it tight.
@@ -168,7 +168,7 @@ fault) for laptop runs.
 2. Read the board's ILIM resistor and replace it if the limit is too high.
 3. With the line detached, check direction: IN1 HIGH must reel in.
 4. Attach the line and verify a close stops on the reed switch.
-5. Calibrate `T_slack`, then confirm the door opens freely by hand afterward.
+5. Confirm the door opens freely by hand after the pay-out.
 6. Test each abort path: key press, unplugged USB (watchdog), blocked door
    (timeout).
 
@@ -177,7 +177,6 @@ fault) for laptop runs.
 - Door orientation (side-hinged front door or top-hinged lid), which sets the
   anchor and guide placement.
 - Measured stall current and the final ILIM resistor.
-- Calibrated `T_slack` (`winch_payout_ms`); 8000 ms is a placeholder.
 - Whether `bringup.py` gets a `winch` subcommand for steps 3–6. Until then,
   test with the controller running: open the door, place a weight, and wait
   15 s.

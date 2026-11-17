@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 
 class MockHAL(HAL):
-    # Emulated winch timing (the real firmware: ~1 s beep + reel time, 8 s pay-out).
+    # Emulated winch timing (the real firmware: ~1 s beep + reel time, then pays out the reeled time).
     winch_close_s = 0.2      # until the door reaches the reed (or times out if blocked)
     winch_payout_s = 0.2
     winch_blocked = False    # set True to emulate an obstruction -> FAULT
