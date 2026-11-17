@@ -54,6 +54,25 @@ test('empty heartbeat does not create an event', async () => {
   assert.equal(await storage.get('device-count'),0);
   assert.ok(await storage.get('device-last-upload'));
 });
+test('closed-door coverage is strictly observed and preserves gaps between windows', async () => {
+  const storage = new Storage();
+  const send = (from, through) => deviceStorage(new Request(url, {
+    method: 'POST', body: JSON.stringify({ events: [], door_closed_window: {
+      from: new Date(from).toISOString(), through: new Date(through).toISOString()
+    } })
+  }), storage);
+  const now = Date.now();
+  assert.equal((await send(now - 5000, now + 30_000)).status,400);
+  assert.equal((await send(now - 500, now - 1000)).status,400);
+  assert.equal((await send(now - 120_000, now - 80_000)).status,200);
+  assert.equal((await send(now - 120_000, now - 75_000)).status,200);
+  assert.equal((await send(now - 60_000, now - 1000)).status,200);
+  assert.deepEqual(await storage.get('device-closed-door-windows'), [
+    { from: now - 60_000, through: now - 1000 },
+    { from: now - 120_000, through: now - 75_000 },
+  ]);
+  assert.equal(await storage.get('device-count'),0);
+});
 test('cabinet readings remain separate from event history and stale retries cannot replace them', async () => {
   const storage = new Storage();
   const read = async () => (await deviceStorage(new Request(url), storage)).json();

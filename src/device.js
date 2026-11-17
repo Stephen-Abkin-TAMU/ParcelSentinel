@@ -3,6 +3,7 @@ import { session } from './auth.js';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 const SNAPSHOT_AGE_MS = 75_000;
+const DOOR_WINDOWS_LIMIT = 32;
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 const fields = {
   access_granted: ['purpose'], access_denied: ['reason'], unlock_result: ['confirmed', 'duration_s'],
@@ -45,6 +46,21 @@ function validateSnapshot(value) {
   }
   return { measured_at: new Date(measured).toISOString(), package_present, total_load_g, package_weight_g };
 }
+function validateClosedWindow(value) {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 2 ||
+      ![value.from, value.through].every(time => typeof time === 'string' && TIMESTAMP.test(time))) {
+    throw new Error('Invalid closed-door window');
+  }
+  const from = Date.parse(value.from), through = Date.parse(value.through);
+  if (!Number.isFinite(from) || !Number.isFinite(through) || from > through || through > Date.now()) {
+    throw new Error('Closed-door coverage must describe an observed interval');
+  }
+  return { from, through };
+}
+
+export async function readClosedDoorWindows(storage) {
+  return json({ windows: await storage.get('device-closed-door-windows') || [] });
+}
 export async function deviceRoute(request, env) {
   const path = new URL(request.url).pathname;
   if (!path.startsWith('/api/device/')) return null;
@@ -72,7 +88,7 @@ export async function deviceStorage(request, storage) {
         ? { ...snapshot, stale: Date.now() - Date.parse(snapshot.measured_at) >= SNAPSHOT_AGE_MS }
         : null });
   }
-  let events, snapshot;
+  let events, snapshot, closedWindow;
   try {
     const reader = request.body?.getReader();
     if (!reader) throw new Error('Missing body');
@@ -84,9 +100,10 @@ export async function deviceStorage(request, storage) {
       chunks.push(value);
     }
     const batch = JSON.parse(await new Blob(chunks).text());
-    if (!Array.isArray(batch?.events) || batch.events.length > 50 || Object.keys(batch).some(k => !['events', 'load'].includes(k))) throw new Error('Invalid batch');
+    if (!Array.isArray(batch?.events) || batch.events.length > 50 || Object.keys(batch).some(k => !['events', 'load', 'door_closed_window'].includes(k))) throw new Error('Invalid batch');
     events = batch.events.map(validateEvent);
     if (Object.hasOwn(batch, 'load')) snapshot = validateSnapshot(batch.load);
+    if (Object.hasOwn(batch, 'door_closed_window')) closedWindow = validateClosedWindow(batch.door_closed_window);
     if (new Set(events.map(e => e.event_id)).size !== events.length) throw new Error('Repeated event ID in batch');
   } catch (error) { return json({ error: error.message }, 400); }
   return storage.transaction(async tx => {
@@ -106,6 +123,14 @@ export async function deviceStorage(request, storage) {
     if (snapshot) {
       const previous = await tx.get('device-load-snapshot');
       if (!previous || snapshot.measured_at > previous.measured_at) await tx.put('device-load-snapshot', snapshot);
+    }
+    if (closedWindow) {
+      const windows = await tx.get('device-closed-door-windows') || [];
+      const previous = windows.find(window => window.from === closedWindow.from);
+      if (previous) previous.through = Math.max(previous.through, closedWindow.through);
+      else windows.push(closedWindow);
+      windows.sort((a, b) => b.through - a.through);
+      await tx.put('device-closed-door-windows', windows.slice(0, DOOR_WINDOWS_LIMIT));
     }
     await tx.put('device-count', count);
     await tx.put('device-last-upload', new Date().toISOString());

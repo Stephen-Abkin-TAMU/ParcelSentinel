@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CameraEvents, cameraRoute, parseReport, normalizeMaster, validateMetadata, LIMITS, REPORT_STYLE, conciseActivity } from '../src/camera.js';
 import worker from '../src/index.js';
 import { issueSession, ALLOWED_EMAIL } from '../src/auth.js';
+import { deviceStorage } from '../src/device.js';
 
 class MemoryStorage {
   map = new Map(); tail = Promise.resolve();
@@ -319,9 +320,53 @@ test('event inference carries exact image bytes and applies the cabinet context 
   assert.match(inputs[0], /wooden cabinet with a hinged front panel is ParcelSentinel/);
   assert.match(inputs[0], /reaching into the open cabinet with it, then stepping back without it/);
   assert.match(inputs[0], /pulling a box out shows package removal/);
-  assert.match(inputs[0], /If the transfer is unclear or never happens/);
+  assert.match(inputs[0], /walks past without interacting/);
+  assert.match(inputs[0], /Leave the one-minute door check to the system/);
   assert.match(inputs[1], /action or gesture/);
   assert.doesNotMatch(inputs[1], /ParcelSentinel|Front Door/);
+});
+test('front-door reports separate passersby and contact and require a confirmed closed minute', async () => {
+  const device = new MemoryStorage();
+  let response = '**Passerby:** A person walks past ParcelSentinel and continues down the path.';
+  let modelCalls = 0;
+  const {env, object, storage} = setup({ DEVICE_INGEST_KEY: 'd'.repeat(32), AI: {
+    async run() { modelCalls++; return {response}; }
+  } });
+  env.CAMERA_EVENTS = { idFromName: name => name, get: name =>
+    name === 'device-events-v1' ? new CameraEvents({storage: device}, env) : object };
+  const cookie = await signIn(env);
+  const events = async () => (await (await cameraRoute(getPrivate('events',cookie),env)).json()).events;
+  const send = (from, through) => deviceStorage(new Request(base + '/api/device/events', {
+    method: 'POST', body: JSON.stringify({
+      events: [], door_closed_window: { from: new Date(from).toISOString(), through: new Date(through).toISOString() }
+    })
+  }), device);
+
+  const passerby = await (await cameraRoute(upload(env),env)).json();
+  assert.match((await events()).find(event => event.id === passerby.id).report.summary, /^Passerby:/);
+  response = 'Cabinet interaction: A person tries the handle on ParcelSentinel.';
+  const contact = await (await cameraRoute(upload(env,1),env)).json();
+  const pending = await storage.get(`event:${contact.id}`);
+  assert.equal(pending.doorCheck.through, Date.parse(metadata.timestamp) + 69_800);
+  const reportFor = async id => (await events()).find(event => event.id === id).report;
+  assert.match((await reportFor(contact.id)).summary, /^Cabinet interaction:/);
+
+  const {from, through} = pending.doorCheck;
+  await send(from, through - 1000);
+  await send(through - 800, through + 1000);
+  assert.match((await reportFor(contact.id)).summary, /^Cabinet interaction:/);
+  await send(from, through);
+  assert.match((await reportFor(contact.id)).summary, /^Suspicious activity:/);
+  assert.match((await reportFor(contact.id)).doorEvidence, /at least 60 seconds/);
+  assert.equal((await storage.get(`event:${contact.id}`)).doorCheck, undefined);
+  assert.equal(modelCalls,2); // Two summaries, with no separate model call for the sensor check.
+
+  response = 'Suspicious activity: A person stands beside ParcelSentinel and looks at the door.';
+  const modelGuess = await (await cameraRoute(upload(env,2),env)).json();
+  assert.doesNotMatch((await reportFor(modelGuess.id)).summary, /^Suspicious activity:/);
+  response = 'A delivery person opens ParcelSentinel and places a package inside.';
+  const delivery = await (await cameraRoute(upload(env,3),env)).json();
+  assert.equal((await reportFor(delivery.id)).summary, response);
 });
 test('reanalysis requires ingestion auth, preserves video, and runs once per version', async () => {
   const {env,storage,calls} = setup(); const cookie = await signIn(env);

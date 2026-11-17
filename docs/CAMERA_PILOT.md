@@ -42,6 +42,15 @@ Gmail stays strictly read-only: IMAP EXAMINE and BODY.PEEK only. No send, draft,
 
 New event reports target one or two short sentences about the visible action and setting. For the Front Door camera, the prompt identifies the wooden delivery cabinet as ParcelSentinel and asks the model to describe visible package placements and removals. Opening the cabinet or carrying a box nearby is insufficient evidence of a delivery. A complete-sentence formatter enforces two sentences and 60 words and filters out recording boilerplate and numbered-frame narration. Master reports target two or three sentences, bounded at 90 words. Review the original clip when an action is ambiguous. Physical lock authority remains with the cabinet controller.
 
+Front Door summaries begin with **Passerby:** for a visible walk-by that leaves
+the cabinet alone. They begin with **Cabinet interaction:** for visible contact
+without a visible opening. The website changes the latter to **Suspicious
+activity:** only when a continuous closed-door sensor window covers the
+interaction and at least 60 seconds afterward. Pre-roll and the last possible
+sample time are included when checking coverage. Normal deliveries and door
+openings keep their descriptive summaries. Email clips alone are too short
+to establish that the door stayed closed.
+
 ### Correcting outdated analyses
 
 The explicitly invoked `--reanalyze-existing` bridge option performs a one-time read-only inbox scan (up to 50 matching messages). It resubmits original bytes and newly upright samples to `POST /api/live/reports/reanalyze`. This endpoint requires the ingestion credential and enabled ingestion, cannot read media, and cannot create missing events or restore tombstones. Identical video digest plus matching camera/timestamp are required. Only an outdated analysis version is replaced, once per version; repeats do not spend another AI call. Pending analyses cannot be replaced. Daily budgets still apply, excess work queues, and deletions during inference win. The old incorrect report is cleared while replacement is queued; original video bytes stay untouched. A reanalysis scan uses temporary local dedup state, preserving the continuous bridge's database. Do not use it with `--watch`.

@@ -65,6 +65,17 @@ missing readings. Include `package_weight_g` only if the device has an
 independent weight for that parcel. The existing load cells report the combined
 platform load. The current Pi uploader does not yet send live load samples.
 
+## Closed-door coverage
+
+A healthy door monitor can send `door_closed_window: {"from": "...", "through": "..."}`
+with an authenticated event batch. Both values are observed ISO 8601 timestamps
+with a timezone. Keep the same start time while continuously observing a
+closed door. Begin a new window after an opening, controller restart, or sensor
+link interruption. The website keeps the latest 32 windows and accepts
+completed coverage through the current time. Synchronize the camera and Pi
+clocks before using the one-minute check. The current uploader sends journal
+events and heartbeats. A heartbeat supplies no door coverage.
+
 ## Behavior and limits
 
 - Dedicated Bearer authentication is required for POST `/api/device/events`.
