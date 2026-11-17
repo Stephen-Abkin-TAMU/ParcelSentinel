@@ -305,6 +305,34 @@ def cmd_release(args, cfg):
         hal.close()
 
 
+def cmd_jog(args, cfg):
+    """Drive the winch one direction for --seconds (max 5), no pay-back. For
+    recovery (e.g. a line wound past its tie point) and direction checks."""
+    hal = open_hal(args, cfg)
+    direction = "IN" if args.direction == "in" else "OUT"
+    try:
+        hal.ping()
+        time.sleep(0.5)
+        if not hal.jog_winch(direction, args.seconds):
+            return [("jog", FAIL, "WINCH_JOG rejected (reason in the warning above)")]
+        t0 = time.monotonic()
+        print(f"{stamp()} jogging {direction} (motor IN1 if IN, IN2 if OUT) for "
+              f"{min(args.seconds, 5.0):.1f}s; Ctrl-C stops it")
+        try:
+            while hal.winch_state() == protocol.WINCH_IDLE and time.monotonic() - t0 < 1.0:
+                hal.wait_event(timeout=0.02)  # the ack arrives before the state report
+            while (hal.winch_state() in (protocol.WINCH_CLOSING, protocol.WINCH_PAYING_OUT)
+                   and time.monotonic() - t0 < 7.0):
+                hal.wait_event(timeout=0.05)
+        except KeyboardInterrupt:
+            hal.stop_winch()
+            return [("jog", SKIP, f"stopped by Ctrl-C after {time.monotonic() - t0:.1f}s")]
+        return [("jog", PASS, f"jogged {direction} for {time.monotonic() - t0:.1f}s; "
+                 "check which way the spool turned")]
+    finally:
+        hal.close()
+
+
 def cmd_loadcell(args, cfg):
     """Tare and calibrate the two load cells (stored in ESP32 flash), then check the reading."""
     hal = open_hal(args, cfg)
@@ -471,6 +499,10 @@ def main(argv=None) -> int:
     p.add_argument("--limit", type=float, default=15.0, help="max seconds of reeling before stopping")
     p = sub.add_parser("release", help="pay winch line out (loosen only) for --seconds")
     p.add_argument("--seconds", type=float, default=5.0)
+    p = sub.add_parser("jog", help="drive the winch one way for --seconds (max 5), no pay-back")
+    p.add_argument("--direction", choices=("in", "out"), required=True,
+                   help="in = the CLOSE_DOOR reel-in drive (IN1), out = pay-out drive (IN2)")
+    p.add_argument("--seconds", type=float, default=1.0)
     sub.add_parser("serial", help="raw ESP32 link check: state message + PING ack")
     p = sub.add_parser("camera", help="grab and save one frame")
     p.add_argument("--out", default="bringup_frame.jpg")
@@ -482,7 +514,7 @@ def main(argv=None) -> int:
                         format="%(levelname)s %(name)s: %(message)s")
     handlers = {"info": cmd_info, "inputs": cmd_inputs, "outputs": cmd_outputs,
                 "latch": cmd_latch, "loadcell": cmd_loadcell, "winch": cmd_winch,
-                "release": cmd_release,
+                "release": cmd_release, "jog": cmd_jog,
                 "serial": cmd_serial, "camera": cmd_camera, "all": cmd_all}
     return print_summary(handlers[args.cmd](args, HardwareConfig()))
 

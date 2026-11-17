@@ -268,6 +268,20 @@ class HAL(ABC):
             log.warning("winch release not started: %s", e)
             return False
 
+    def jog_winch(self, direction: str, duration_s: float) -> bool:
+        """Bring-up/recovery: drive the winch "IN" or "OUT" for up to 5 s (ESP32
+        cap), with no automatic pay-back. A reel-in jog stops on a key press."""
+        if direction not in ("IN", "OUT"):
+            raise ValueError("direction must be IN or OUT")
+        if duration_s <= 0:
+            raise ValueError("duration_s must be positive")
+        try:
+            self._command("WINCH_JOG", direction=direction, duration_s=duration_s)
+            return True
+        except HALError as e:
+            log.warning("winch jog not started: %s", e)
+            return False
+
     def stop_winch(self) -> bool:
         """Abort the winch (it releases the line if reeling) and clear a FAULT."""
         try:

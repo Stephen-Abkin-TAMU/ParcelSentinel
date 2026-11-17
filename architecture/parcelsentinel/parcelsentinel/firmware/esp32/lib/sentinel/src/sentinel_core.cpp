@@ -158,8 +158,29 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       sendLog("winch releasing line");
       ack(rid, "OK", nullptr);
     }
+  } else if (strcmp(cmd, "WINCH_JOG") == 0) {
+    // Bring-up / recovery: one direction for a short, capped time, no pay-back.
+    double dur = 0;
+    const char* dir = nullptr;
+    bool in = msg.getString("direction", &dir) && strcmp(dir, "IN") == 0;
+    bool out = dir && strcmp(dir, "OUT") == 0;
+    if (!msg.getNumber("duration_s", &dur) || !(dur > 0) || !(in || out)) {
+      ack(rid, "ERROR", "need direction IN|OUT and positive duration_s");
+    } else if (winch_ != Winch::IDLE) {
+      ack(rid, "REJECTED", "winch busy");
+    } else if (in && unlocked_) {
+      ack(rid, "REJECTED", "latch energized");
+    } else {
+      double ms = dur * 1000.0;
+      payout_ms_ = ms >= cfg_.winch_jog_max_ms ? cfg_.winch_jog_max_ms : (uint32_t)ms;
+      fault_after_payout_ = winch_fault_;
+      winchPhase(Winch::JOG, in ? WinchDrive::REEL_IN : WinchDrive::PAY_OUT, now);
+      sendLog(in ? "winch jog: reeling in" : "winch jog: paying out");
+      ack(rid, "OK", nullptr);
+    }
   } else if (strcmp(cmd, "WINCH_STOP") == 0) {
     winch_fault_ = false;
+    fault_after_payout_ = false;
     if (winchReeling()) {
       winchAbort("winch stopped by Pi; releasing line", false, now);
     } else if (winch_ != Winch::IDLE) {
@@ -333,6 +354,8 @@ const char* Core::winchState() const {
     case Winch::BRAKE:
     case Winch::PAYOUT:
       return "PAYING_OUT";
+    case Winch::JOG:
+      return drive_ == WinchDrive::REEL_IN ? "CLOSING" : "PAYING_OUT";
     case Winch::IDLE:
       break;
   }
@@ -340,7 +363,8 @@ const char* Core::winchState() const {
 }
 
 bool Core::winchReeling() const {
-  return winch_ == Winch::WARN || winch_ == Winch::REEL || winch_ == Winch::SEAT;
+  return winch_ == Winch::WARN || winch_ == Winch::REEL || winch_ == Winch::SEAT ||
+         (winch_ == Winch::JOG && drive_ == WinchDrive::REEL_IN);
 }
 
 void Core::winchPhase(Winch phase, WinchDrive drive, uint32_t now) {
@@ -381,6 +405,10 @@ void Core::winchAbort(const char* reason, bool fault, uint32_t now) {
     case Winch::BRAKE:
     case Winch::PAYOUT:  // already releasing the line
       fault_after_payout_ = fault_after_payout_ || fault;
+      break;
+    case Winch::JOG:  // manual jog: just stop, no automatic pay-back
+      winch_fault_ = fault_after_payout_ || fault;
+      winchPhase(Winch::IDLE, WinchDrive::COAST, now);
       break;
   }
   sendLog(reason);
@@ -426,6 +454,15 @@ void Core::tickWinch(uint32_t now) {
       return;
     case Winch::BRAKE:
       if (elapsed >= cfg_.winch_brake_ms) winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
+      return;
+    case Winch::JOG:
+      if (drive_ == WinchDrive::REEL_IN && unlocked_) {
+        winchAbort("winch jog stopped: latch energized", false, now);
+      } else if (elapsed >= payout_ms_) {
+        winch_fault_ = fault_after_payout_;
+        winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+        sendLog("winch jog done");
+      }
       return;
     case Winch::PAYOUT:
       if (elapsed >= payout_ms_) {

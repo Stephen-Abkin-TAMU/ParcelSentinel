@@ -217,6 +217,13 @@ class MockHAL(HAL):
                 fault = self._dev["winch"] == WINCH_FAULT
                 self._dev["winch"] = WINCH_PAYING_OUT
                 self._winch_after(min(float(args["duration_s"]), 30.0), self._winch_released, fault)
+            elif cmd == "WINCH_JOG":
+                if self._dev["winch"] in (WINCH_CLOSING, WINCH_PAYING_OUT):
+                    return {"type": "ack", "result": "REJECTED", "detail": "winch busy",
+                            "lock_state": self._dev["lock_state"]}
+                fault = self._dev["winch"] == WINCH_FAULT
+                self._dev["winch"] = WINCH_PAYING_OUT  # the mock does not model jog direction
+                self._winch_after(min(float(args["duration_s"]), 5.0), self._winch_released, fault)
             elif cmd == "WINCH_STOP":
                 if self._dev["winch"] == WINCH_CLOSING:
                     self._winch_abort()

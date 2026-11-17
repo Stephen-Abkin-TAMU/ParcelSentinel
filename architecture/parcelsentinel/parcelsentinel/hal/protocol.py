@@ -48,6 +48,10 @@ Pi -> ESP32
               WINCH_RELEASE  args: duration_s. Pay line out only (never reels
                           in), capped at 30 s; allowed while unlocked or
                           FAULT, REJECTED while the winch is busy.
+              WINCH_JOG  args: direction ("IN"|"OUT"), duration_s. Bring-up
+                         and recovery: one direction, capped at 5 s, no
+                         pay-back. IN obeys the reel-in rules (not while
+                         unlocked; a key press, UNLOCK or link loss stops it).
   heartbeat   {"type":"heartbeat"} every HardwareConfig.heartbeat_interval_s.
 
 Firmware safety rules (the ESP32 enforces these whatever the Pi sends; see

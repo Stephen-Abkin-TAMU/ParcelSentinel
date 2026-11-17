@@ -26,6 +26,10 @@
 //     (cleared by WINCH_STOP or by the door closing).
 //   * WINCH_RELEASE only pays line out (the loosening direction), for at most
 //     winch_release_max_ms, and only while the winch is idle or faulted.
+//   * WINCH_JOG (bring-up/recovery) drives one direction for at most
+//     winch_jog_max_ms with no automatic pay-back. A reel-in jog obeys the
+//     reel-in rules: not while the latch is energized, and a key press,
+//     UNLOCK, WINCH_STOP or link loss stops it (coast).
 //   * The winch never touches the latch.
 #pragma once
 
@@ -56,6 +60,7 @@ struct Config {
   uint32_t winch_payout_ms = 8000;         // slack paid out after a close
   uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
   uint32_t winch_release_max_ms = 30000;   // cap on a WINCH_RELEASE pay-out
+  uint32_t winch_jog_max_ms = 5000;        // cap on a manual WINCH_JOG
 };
 
 enum class WinchDrive { COAST, REEL_IN, PAY_OUT, BRAKE };
@@ -99,7 +104,7 @@ class Core {
   const char* winchState() const;  // "IDLE", "CLOSING", "PAYING_OUT" or "FAULT"
 
  private:
-  enum class Winch { IDLE, WARN, REEL, SEAT, BRAKE, PAYOUT };
+  enum class Winch { IDLE, WARN, REEL, SEAT, BRAKE, PAYOUT, JOG };
 
   void startClose(uint32_t now);
   void winchAbort(const char* reason, bool fault, uint32_t now);

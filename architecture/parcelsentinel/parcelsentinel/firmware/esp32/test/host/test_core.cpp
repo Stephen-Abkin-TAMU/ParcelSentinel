@@ -514,6 +514,43 @@ static void test_winch_release() {
   CHECK(io.latch && io.winch == WinchDrive::PAY_OUT);  // allowed while unlocked
 }
 
+static void test_winch_jog() {
+  FakeIo io;
+  Config cfg = winchCfg();
+  cfg.winch_jog_max_ms = 1000;
+  Core core(io, cfg);
+  core.begin(0);
+  run(core, false, 0, 100);                      // door closed: jog still allowed
+  core.onLine(cmd("WINCH_JOG", ",\"direction\":\"IN\",\"duration_s\":0.3").c_str(), 100);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  CHECK(io.winch == WinchDrive::REEL_IN && stateHas(io, "CLOSING"));
+  run(core, false, 100, 390);
+  CHECK(io.winch == WinchDrive::REEL_IN);
+  run(core, false, 390, 420);
+  CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::REEL_IN, WinchDrive::COAST};
+  CHECK(io.drives == want);                      // no automatic pay-back
+
+  core.onLine(cmd("WINCH_JOG", ",\"direction\":\"OUT\",\"duration_s\":60").c_str(), 500);
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  run(core, false, 500, 1490);
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  run(core, false, 1490, 1520);
+  CHECK(io.winch == WinchDrive::COAST);          // clamped to 1 s
+
+  core.onLine(cmd("WINCH_JOG", ",\"direction\":\"IN\",\"duration_s\":1").c_str(), 1600);
+  core.onKey('1', 1700);                         // a key press stops a reel-in jog
+  core.tick(1700);
+  CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+
+  core.onLine(cmd("WINCH_JOG", ",\"direction\":\"UP\",\"duration_s\":1").c_str(), 1800);
+  CHECK(io.last("\"ack\"").find("\"result\":\"ERROR\"") != std::string::npos);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 1810);
+  core.onLine(cmd("WINCH_JOG", ",\"direction\":\"IN\",\"duration_s\":1").c_str(), 1820);
+  CHECK(io.last("\"ack\"").find("latch energized") != std::string::npos);
+  CHECK(!io.reel_while_latched);
+}
+
 int main() {
   struct { const char* name; void (*fn)(); } tests[] = {
       {"boot_locked", test_boot_locked},
@@ -536,6 +573,7 @@ int main() {
       {"close_door_rejections", test_close_door_rejections},
       {"winch_fault_cleared_by_closing_door", test_winch_fault_cleared_by_closing_door},
       {"winch_release", test_winch_release},
+      {"winch_jog", test_winch_jog},
   };
   for (auto& t : tests) {
     int before = failures;
