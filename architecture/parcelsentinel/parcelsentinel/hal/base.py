@@ -256,6 +256,18 @@ class HAL(ABC):
             log.warning("close door not started: %s", e)
             return False
 
+    def release_winch(self, duration_s: float) -> bool:
+        """Pay line out (loosen only, never reel in) for duration_s seconds; the
+        ESP32 caps it. For freeing a tight line and calibrating slack."""
+        if duration_s <= 0:
+            raise ValueError("duration_s must be positive")
+        try:
+            self._command("WINCH_RELEASE", duration_s=duration_s)
+            return True
+        except HALError as e:
+            log.warning("winch release not started: %s", e)
+            return False
+
     def stop_winch(self) -> bool:
         """Abort the winch (it releases the line if reeling) and clear a FAULT."""
         try:

@@ -210,6 +210,13 @@ class MockHAL(HAL):
                 self._dev["winch"] = WINCH_CLOSING
                 self._winch_after(self.winch_close_s, self._winch_reeled)
                 log.info("[mock esp32] winch closing door")
+            elif cmd == "WINCH_RELEASE":
+                if self._dev["winch"] in (WINCH_CLOSING, WINCH_PAYING_OUT):
+                    return {"type": "ack", "result": "REJECTED", "detail": "winch busy",
+                            "lock_state": self._dev["lock_state"]}
+                fault = self._dev["winch"] == WINCH_FAULT
+                self._dev["winch"] = WINCH_PAYING_OUT
+                self._winch_after(min(float(args["duration_s"]), 30.0), self._winch_released, fault)
             elif cmd == "WINCH_STOP":
                 if self._dev["winch"] == WINCH_CLOSING:
                     self._winch_abort()

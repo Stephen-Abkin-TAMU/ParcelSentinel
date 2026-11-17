@@ -24,6 +24,8 @@
 //   * CLOSE_DOOR is REJECTED without an established link, while the latch is
 //     energized, with the door closed, while busy, or while FAULT is latched
 //     (cleared by WINCH_STOP or by the door closing).
+//   * WINCH_RELEASE only pays line out (the loosening direction), for at most
+//     winch_release_max_ms, and only while the winch is idle or faulted.
 //   * The winch never touches the latch.
 #pragma once
 
@@ -53,6 +55,7 @@ struct Config {
   uint32_t winch_brake_ms = 100;           // brake before reversing
   uint32_t winch_payout_ms = 8000;         // slack paid out after a close
   uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
+  uint32_t winch_release_max_ms = 30000;   // cap on a WINCH_RELEASE pay-out
 };
 
 enum class WinchDrive { COAST, REEL_IN, PAY_OUT, BRAKE };

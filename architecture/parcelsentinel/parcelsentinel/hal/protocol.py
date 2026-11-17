@@ -45,6 +45,9 @@ Pi -> ESP32
                           latch is energized, with the door closed, while the
                           winch is busy, or while FAULT is latched.
               WINCH_STOP  abort: releases the line if reeling, clears FAULT.
+              WINCH_RELEASE  args: duration_s. Pay line out only (never reels
+                          in), capped at 30 s; allowed while unlocked or
+                          FAULT, REJECTED while the winch is busy.
   heartbeat   {"type":"heartbeat"} every HardwareConfig.heartbeat_interval_s.
 
 Firmware safety rules (the ESP32 enforces these whatever the Pi sends; see

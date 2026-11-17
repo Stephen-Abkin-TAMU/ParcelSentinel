@@ -141,6 +141,23 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       startClose(now);
       ack(rid, "OK", nullptr);
     }
+  } else if (strcmp(cmd, "WINCH_RELEASE") == 0) {
+    // Manual slack: pay line out only. Never reels in, so it is allowed while
+    // unlocked; it keeps a FAULT latched (WINCH_STOP clears that).
+    double dur = 0;
+    if (!msg.getNumber("duration_s", &dur) || !(dur > 0)) {
+      ack(rid, "ERROR", "duration_s must be a positive number");
+    } else if (winch_ != Winch::IDLE) {
+      ack(rid, "REJECTED", "winch busy");
+    } else {
+      double ms = dur * 1000.0;
+      payout_ms_ = ms >= cfg_.winch_release_max_ms ? cfg_.winch_release_max_ms : (uint32_t)ms;
+      reeled_ms_ = 0;
+      fault_after_payout_ = winch_fault_;
+      winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
+      sendLog("winch releasing line");
+      ack(rid, "OK", nullptr);
+    }
   } else if (strcmp(cmd, "WINCH_STOP") == 0) {
     winch_fault_ = false;
     if (winchReeling()) {

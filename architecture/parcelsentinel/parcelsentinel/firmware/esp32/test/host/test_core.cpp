@@ -480,6 +480,40 @@ static void test_winch_fault_cleared_by_closing_door() {
   CHECK(stateHas(io, "IDLE"));
 }
 
+static void test_winch_release() {
+  FakeIo io;
+  Config cfg = winchCfg();
+  cfg.winch_release_max_ms = 2000;
+  Core core(io, cfg);
+  core.begin(0);
+  run(core, false, 0, 100);                      // door closed: release still allowed
+  core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":0.5").c_str(), 100);
+  CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  CHECK(io.winch == WinchDrive::PAY_OUT && stateHas(io, "PAYING_OUT"));
+  core.onLine(cmd("CLOSE_DOOR").c_str(), 110);
+  CHECK(io.last("\"ack\"").find("REJECTED") != std::string::npos);
+  core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":1").c_str(), 120);
+  CHECK(io.last("\"ack\"").find("winch busy") != std::string::npos);
+  run(core, false, 100, 590);
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  run(core, false, 590, 620);
+  CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::PAY_OUT, WinchDrive::COAST};
+  CHECK(io.drives == want);                      // never reels in
+
+  core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":600").c_str(), 700);  // clamped
+  run(core, false, 700, 2690);
+  CHECK(io.winch == WinchDrive::PAY_OUT);
+  run(core, false, 2690, 2720);
+  CHECK(io.winch == WinchDrive::COAST);
+
+  core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":-1").c_str(), 2800);
+  CHECK(io.last("\"ack\"").find("\"result\":\"ERROR\"") != std::string::npos);
+  core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 2810);
+  core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":0.2").c_str(), 2820);
+  CHECK(io.latch && io.winch == WinchDrive::PAY_OUT);  // allowed while unlocked
+}
+
 int main() {
   struct { const char* name; void (*fn)(); } tests[] = {
       {"boot_locked", test_boot_locked},
@@ -501,6 +535,7 @@ int main() {
       {"winch_aborts", test_winch_aborts},
       {"close_door_rejections", test_close_door_rejections},
       {"winch_fault_cleared_by_closing_door", test_winch_fault_cleared_by_closing_door},
+      {"winch_release", test_winch_release},
   };
   for (auto& t : tests) {
     int before = failures;
