@@ -6,7 +6,7 @@ will plug in here as well; it consumes the same events. Only this
 deterministic code ever asks the HAL to unlock or to close the door.
 
 Auto-close: when the load cells report a package placed while the door is
-open, the door is winched shut auto_close_s (15 s) later if it is still open.
+open, the door is winched shut auto_close_s (3 s) later if it is still open.
 Closing the door by hand cancels it. If the latch is still energized when the
 delay ends, the close waits for the relock (the ESP32 refuses to reel in while
 the latch is energized). The ESP32 owns the motion and its safety limits.
@@ -27,7 +27,7 @@ ACCEPT_BEEP_S = 0.1
 REJECT_BEEP_S = 0.6
 LOCKOUT_BEEP_S = 1.5
 ALARM_BEEP_S = 2.0
-AUTO_CLOSE_S = 15.0
+AUTO_CLOSE_S = 3.0
 
 
 class Controller:

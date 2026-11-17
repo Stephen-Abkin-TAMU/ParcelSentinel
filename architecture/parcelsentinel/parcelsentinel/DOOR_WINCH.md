@@ -8,7 +8,7 @@ build pass. Bench values (current limit) still need calibrating on
 the real hardware; see the bring-up checklist.
 
 **Trigger (team decision):** when the load cells report a package placed
-while the door is open, the Pi waits **15 s** and then closes the door if it
+while the door is open, the Pi waits **3 s** and then closes the door if it
 is still open. Closing the door by hand cancels it.
 
 ## Purpose
@@ -131,7 +131,7 @@ Documented in `hal/protocol.py`.
   `winch timeout; door not closed`, `winch aborted: key pressed`).
 - **Pi side:** `HAL.close_door()`, `HAL.stop_winch()`, `HAL.winch_state()`, and
   a `WINCH_STATE` event (data `{"winch": ...}`) on every change.
-  `controller/app.py` arms the 15 s timer on `PACKAGE_PLACED` with the door
+  `controller/app.py` arms the 3 s timer on `PACKAGE_PLACED` with the door
   open, cancels it on `DOOR_CLOSED`, waits for the latch to relock if it is
   still energized, then calls `close_door()`. It logs an error on `FAULT`.
   Construct `Controller(..., auto_close_s=None)` to disable auto-close.
@@ -179,4 +179,4 @@ fault) for laptop runs.
 - Measured stall current and the final ILIM resistor.
 - Whether `bringup.py` gets a `winch` subcommand for steps 3–6. Until then,
   test with the controller running: open the door, place a weight, and wait
-  15 s.
+  3 s.

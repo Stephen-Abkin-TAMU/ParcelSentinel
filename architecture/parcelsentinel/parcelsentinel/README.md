@@ -126,7 +126,7 @@ journalctl -u parcelsentinel -f
 ## Door winch
 
 A DRV8871-driven gear motor pulls the door closed (`DOOR_WINCH.md`). The
-controller sends `CLOSE_DOOR` 15 s after a package is placed with the door
+controller sends `CLOSE_DOOR` 3 s after a package is placed with the door
 open, unless the door was closed by hand first. These hold alongside the
 latch invariants:
 
