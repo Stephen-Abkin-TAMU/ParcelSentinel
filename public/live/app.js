@@ -13,8 +13,9 @@ let signInLoading = false;
 let googleScript;
 let nextCursor = null;
 let totalStored = 0;
+let deviceLoading = false;
 function message(text) { $('#message').textContent = text; }
-function loggedIn(value) { if (!value) { $('#device-events').replaceChildren(); $('#device-status').textContent = ''; } document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
+function loggedIn(value) { if (!value) { $('#device-events').replaceChildren(); $('#device-status').textContent = ''; renderCabinet(null); } document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
 async function api(path, options) {
   const response = await fetch(`/api/live/${path}`, { cache: 'no-store', ...options });
   const body = response.status === 204 ? {} : await response.json();
@@ -76,7 +77,20 @@ function render(event) {
   get('.frames').src = framesUrl;
   setVideoPreview(get('video'), framesUrl, event.rotationDegrees || 0);
   get('.duration').textContent = `Original clip · ${event.durationSeconds.toFixed(1)} seconds · ${(event.bytes / 1024 / 1024).toFixed(1)} MB`;
-  const statuses = { queued: 'Video saved. Its report is queued for the next available AI allowance while the bridge is running.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
+  renderReport(fragment.querySelector('.report'), event);
+  return fragment;
+}
+
+function renderReport(panel, event) {
+  const get = selector => panel.querySelector(selector);
+  get('.observations').replaceChildren();
+  get('.uncertainties').replaceChildren();
+  get('.provenance').textContent = '';
+  get('.report-timing')?.remove();
+  const download = get('.download');
+  download.hidden = true;
+  download.onclick = null;
+  const statuses = { queued: 'Clip saved. Waiting for its AI summary.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
   const report = event.reportStatus === 'ready' ? event.report : null;
   get('.summary').textContent = report?.summary || statuses[event.reportStatus] || 'Report unavailable.';
   if (report) {
@@ -87,13 +101,44 @@ function render(event) {
     }
     for (const uncertainty of report.uncertainties) { const item = document.createElement('li'); item.textContent = uncertainty; get('.uncertainties').append(item); }
     get('.provenance').textContent = `${report.provenance} · AI interpretation, not yet reviewed · Sample times: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`;
-    const download = get('.download'); download.hidden = false;
-    download.addEventListener('click', () => {
+    download.hidden = false;
+    download.onclick = () => {
       const content = [`ParcelSentinel camera event`, `${event.camera} | ${event.timestamp}`, `Camera detector: ${event.detection}`, `Original clip: ${event.durationSeconds}s`, `AI interpretation (${report.model}; not reviewed)`, ...(report.revisionSource ? [report.revisionSource] : []), report.summary, ...report.observations.map(o => `${o.atSeconds}s: ${o.description}`), 'Limitations:', ...report.uncertainties, `Sampled frames: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`].join('\n\n');
       downloadText(content, `camera-event-${event.id.slice(0, 12)}.txt`);
-    });
+    };
   }
-  return fragment;
+  const timing = [];
+  if (event.receivedAt) timing.push(`Clip saved ${new Date(event.receivedAt).toLocaleTimeString()}`);
+  if (event.reportFinishedAt) timing.push(`Report finished ${new Date(event.reportFinishedAt).toLocaleTimeString()}`);
+  if (timing.length) {
+    const line = document.createElement('p');
+    line.className = 'muted report-timing';
+    line.textContent = timing.join(' · ');
+    get('.report-details').append(line);
+  }
+}
+
+function updateEventCards(nextEvents) {
+  const container = $('#events');
+  const byId = new Map(events.map(event => [event.id, event]));
+  const nextIds = new Set(nextEvents.map(event => `event-${event.id}`));
+  for (const card of [...container.children]) if (!nextIds.has(card.id)) card.remove();
+
+  let position = container.firstElementChild;
+  for (const event of nextEvents) {
+    let card = document.getElementById(`event-${event.id}`);
+    if (!card) {
+      card = render(event).firstElementChild;
+      if (!card) continue;
+    } else if (JSON.stringify(byId.get(event.id)) !== JSON.stringify(event)) {
+      renderReport(card.querySelector('.report'), event);
+      if (byId.get(event.id)?.reanalyzedAt !== event.reanalyzedAt) {
+        setVideoPreview(card.querySelector('video'), card.querySelector('.frames').src, event.rotationDegrees || 0);
+      }
+    }
+    if (card !== position) container.insertBefore(card, position);
+    position = card.nextElementSibling;
+  }
 }
 function downloadText(content, filename) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
@@ -152,7 +197,6 @@ async function refresh(quiet = false) {
   if (quiet && $('#delete-dialog').open) return;
   if (loading) { if (!quiet) refreshAgain = true; return; }
   const startedAtRevision = revision;
-  void refreshDevice();
   loading = true; $('#workspace').setAttribute('aria-busy', 'true');
   try {
     const [status, data, master] = await Promise.all([api('status'), api('events'), api('master')]);
@@ -165,6 +209,11 @@ async function refresh(quiet = false) {
       data.events.push(...more.events); data.nextCursor = more.nextCursor;
     }
     if (startedAtRevision !== revision) return;
+    const version = JSON.stringify(data.events);
+    if (version !== renderedEvents) {
+      updateEventCards(data.events);
+      renderedEvents = version;
+    }
     events = data.events; nextCursor = data.nextCursor; totalStored = status.stored;
     $('#saved-count').textContent = totalStored;
     $('#nav-count').textContent = totalStored;
@@ -173,7 +222,7 @@ async function refresh(quiet = false) {
     const storageFull = status.storageBlocked;
     const paused = storageFull || !status.ingestionEnabled;
     const storageMB = (status.storageBytes / 1e6).toFixed(1);
-    $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB reserved storage · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
+    $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB used (${(status.storageRemainingBytes / 1e6).toFixed(1)} MB free) · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
     $('.collection-strip').dataset.state = paused ? 'paused' : 'enabled';
     const notice = storageFull ? 'Storage full' : !status.ingestionEnabled ? 'Uploads paused' : status.aiRemaining === 0 && status.queued > 0 ? 'Reports queued' : '';
     $('#collection-state').textContent = notice;
@@ -182,14 +231,6 @@ async function refresh(quiet = false) {
     $('#empty-library').hidden = events.length > 0;
     $('#empty-description').textContent = !status.ingestionEnabled ? 'Collection is paused. New clips will appear once collection is enabled and the camera bridge is running.' : 'New person-detection clips appear here while the camera bridge is running. Videos stay until you delete them.';
     if (!masterBusy) renderMaster(master);
-    // Avoid resetting a playing video on automatic refresh.
-    const playing = [...document.querySelectorAll('video')].some(v => !v.paused);
-    const version = JSON.stringify(data.events);
-    if (!quiet || (!playing && version !== renderedEvents)) {
-      $('#events').replaceChildren(...data.events.map(render));
-      renderedEvents = version;
-
-    }
     applyView();
     message('');
   } catch (error) {
@@ -222,7 +263,7 @@ async function prepareSignIn() {
         const response = await fetch('/api/auth/google', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({credential:result.credential})});
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
-        $('#signin-status').textContent = ''; loggedIn(true); await refresh();
+        $('#signin-status').textContent = ''; await openWorkspace();
       } catch(error) { $('#signin-status').textContent = error.message; $('#retry-signin').hidden = false; }
     }});
     $('#google-signin').replaceChildren();
@@ -233,11 +274,16 @@ async function prepareSignIn() {
 }
 function applyView() {
   const hash = location.hash;
-  $('#device-panel').hidden = hash === '#master' || hash === '#videos' || hash.startsWith('#event-');
-  const view = hash === '#master' ? 'master' : hash === '#videos' || hash.startsWith('#event-') ? 'videos' : 'overview';
-  const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],master:['Master report','An overview of the latest five saved events.']};
+  const view = hash === '#cabinet' ? 'cabinet' : hash === '#master' ? 'master' : hash === '#videos' || hash.startsWith('#event-') ? 'videos' : 'overview';
+  const cabinet = view === 'cabinet';
+  const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],cabinet:['Cabinet','Package presence, platform load, and recent cabinet activity.'],master:['Master report','An overview of the latest five saved events.']};
+  $('#page-context').textContent = cabinet ? 'Front Door' : 'Front Door / Reolink';
   $('#page-title').textContent = titles[view][0]; $('#page-subtitle').textContent = titles[view][1];
-  $('#stats').hidden = view !== 'overview'; $('#master-panel').hidden = view !== 'master'; $('#library').hidden = view === 'master';
+  $('.collection-strip').hidden = cabinet;
+  $('#camera-footer').hidden = cabinet;
+  $('#cabinet-load').hidden = !cabinet;
+  $('#device-panel').hidden = view !== 'overview' && !cabinet;
+  $('#stats').hidden = view !== 'overview'; $('#master-panel').hidden = view !== 'master'; $('#library').hidden = view === 'master' || cabinet;
   $('#library-title').textContent = view === 'overview' ? 'Recent events' : 'All events';
   $('.search-label').hidden = view !== 'videos' || !events.length;
   $('#view-all').hidden = view !== 'overview' || !events.length;
@@ -272,25 +318,45 @@ $('#load-more').addEventListener('click', async () => {
   finally { loading = false; $('#load-more').disabled = false; }
 });
 $('#clear-search').addEventListener('click', () => { $('#event-search').value = ''; applyView(); $('#event-search').focus(); });
-window.addEventListener('hashchange', () => { $('#event-search').value=''; applyView(); if(location.hash.startsWith('#event-')) document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'}); else window.scrollTo(0,0); });
+window.addEventListener('hashchange', () => { $('#event-search').value=''; applyView(); if(location.hash.startsWith('#event-')) document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'}); else window.scrollTo(0,0); if (location.hash === '#cabinet') void refreshDevice(); else if (!$('#workspace').hidden) void refresh(true); });
 $('#logout').addEventListener('click', async () => {
   try { const response = await fetch('/api/auth/logout',{method:'POST'}); if(!response.ok) throw new Error('Could not sign out. Please try again.'); window.google?.accounts?.id?.disableAutoSelect(); loggedIn(false); events=[]; await prepareSignIn(); message('Signed out.'); }
   catch(error) { message(error.message); }
 });
-setInterval(() => { if (!document.hidden && !$('#workspace').hidden) refresh(true); }, 30000);
+function refreshVisible() {
+  if (document.hidden || $('#workspace').hidden) return;
+  if (location.hash !== '#cabinet') void refresh(true);
+}
+setInterval(refreshVisible, 5000);
+setInterval(() => { if (!document.hidden) void refreshDevice(); }, 10000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { refreshVisible(); void refreshDevice(); }
+});
+async function openWorkspace() {
+  loggedIn(true);
+  applyView();
+  void refreshDevice();
+  if (location.hash !== '#cabinet') await refresh();
+}
 (async () => {
-  try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) { loggedIn(true); await refresh(); } else await prepareSignIn(); }
+  try { const response = await fetch('/api/auth/me',{cache:'no-store'}); if(response.ok) await openWorkspace(); else await prepareSignIn(); }
   catch { $('#signin-status').textContent = 'Could not reach the website. Please try again.'; $('#retry-signin').hidden=false; }
 })();
 
 async function refreshDevice() {
-  if ($('#workspace').hidden) return;
+  if ($('#workspace').hidden || $('#device-panel').hidden || deviceLoading) return;
+  deviceLoading = true;
   const started = revision;
   try {
     const response = await fetch('/api/device/events', { cache: 'no-store' });
+    if (response.status === 401) {
+      if (started === revision) { loggedIn(false); void prepareSignIn(); }
+      return;
+    }
     if (!response.ok) throw new Error('Hardware activity is unavailable. Updates will retry automatically.');
     const data = await response.json();
     if (started !== revision || $('#workspace').hidden) return;
+    renderCabinet(data.load);
     const age = data.lastUpload ? Date.now() - Date.parse(data.lastUpload) : Infinity;
     $('#device-status').textContent = data.lastUpload
       ? `${age > 120000 ? 'Uploads delayed' : 'Uploader recently connected'}  -  Last upload ${new Date(data.lastUpload).toLocaleString()}  -  ${data.stored} saved events${data.stored >= data.capacity ? '  -  Archive full' : ''}`
@@ -309,6 +375,30 @@ async function refreshDevice() {
       row.append(title, detail); return row;
     }));
   } catch (error) {
-    if (started === revision && !$('#workspace').hidden) $('#device-status').textContent = error.message;
+    if (started === revision && !$('#workspace').hidden) {
+      $('#device-status').textContent = error.message;
+      renderCabinet(null, 'Load readings are temporarily unavailable.');
+    }
+  } finally {
+    deviceLoading = false;
   }
+}
+
+const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'unit', unit: 'gram' });
+function renderCabinet(load, unavailable = 'Waiting for a load sensor reading.') {
+  const fresh = Boolean(load && !load.stale);
+  const present = fresh && load.package_present;
+  const state = !fresh ? 'unknown' : present ? 'present' : 'empty';
+  const presenceText = { unknown: 'Package status unknown', present: 'Package present', empty: 'No package' }[state];
+  const presence = $('#package-presence');
+  $('#cabinet-load').dataset.state = state;
+  if (presence.textContent !== presenceText) presence.textContent = presenceText;
+
+  $('#cabinet-status').textContent = !load ? unavailable : load.stale
+    ? `Reading is out of date · Last reading ${new Date(load.measured_at).toLocaleString()}`
+    : `Measured ${new Date(load.measured_at).toLocaleString()}`;
+  const packageWeight = present ? load.package_weight_g : null;
+  $('#package-weight-reading').hidden = packageWeight == null;
+  $('#package-weight').textContent = packageWeight == null ? '—' : grams.format(packageWeight);
+  $('#cabinet-total').textContent = fresh ? grams.format(load.total_load_g) : '—';
 }

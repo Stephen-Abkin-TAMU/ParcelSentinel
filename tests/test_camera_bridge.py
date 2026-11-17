@@ -85,10 +85,26 @@ class BridgeTests(unittest.TestCase):
     def test_reanalysis_sends_to_repair_endpoint_with_upright_samples(self):
         args=SimpleNamespace(rotation=0,dry_run=False,url='https://camera.example',reanalyze_existing=True)
         with patch.object(bridge,'sample_video',return_value=(25,[0,5,10,15,20,24.8],b'jpeg')) as sample, patch.object(bridge,'request_json',return_value={'id':'test','reportStatus':'ready'}) as request:
-            bridge.process({'camera':'Front Door'},b'video',args,'test-key')
+            bridge.process({'camera':'Front Door', 'timestamp':'2026-10-23T17:26:17-05:00'},b'video',args,'test-key')
             sample.assert_called_once_with(b'video',0)
             self.assertEqual(request.call_args.args[2],'reports/reanalyze')
             self.assertIn(b'"rotationDegrees": 0',request.call_args.args[3])
+
+    def test_watch_saves_clip_before_waking_report_worker(self):
+        wake = bridge.threading.Event()
+        args = SimpleNamespace(rotation=0, dry_run=False, url='https://camera.example',
+                               watch=True, report_wake=wake)
+
+        def queued(*_, **options):
+            self.assertEqual(options, {'background_report': True})
+            self.assertFalse(wake.is_set())
+            return {'id': 'test', 'reportStatus': 'queued'}
+
+        with patch.object(bridge, 'sample_video', return_value=(25, [0, 5], b'jpeg')), \
+                patch.object(bridge, 'request_json', side_effect=queued):
+            bridge.process({'camera': 'Front Door', 'timestamp': '2026-10-23T17:26:17-05:00'},
+                           b'video', args, 'test-key')
+        self.assertTrue(wake.is_set())
 
     def test_no_credential_redirect(self):
         self.assertIsNone(bridge.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://other.example'))

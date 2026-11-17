@@ -10,17 +10,18 @@ Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.steph
 
 Open [ParcelSentinel](https://parcelsentinel.stephen122204.workers.dev/) and continue with Google using **csce483gate@gmail.com**. The main dashboard includes saved clips, event reports, and a master report. Other accounts are rejected by the server. No website password is shown or stored; the former demo and workspace-key logins are retired. See [Google sign-in setup](docs/GOOGLE_SIGNIN.md).
 
-The archive keeps clips until you delete them, with 900 MB reserved for media and metadata within the existing free database. Each full MP4 can be up to 8 MiB; analysis samples up to six frames from its first ten seconds. There is no lifetime clip-count limit. The Master report combines only the latest five retained events. Deleting a website clip frees storage and leaves Gmail/Mac copies untouched; deleted clips are not re-imported.
+The archive keeps clips until you delete them, with 900 MB reserved for media and metadata within the existing free database. Each full MP4 can be up to 8 MiB. Analysis samples up to six frames from the first 30 seconds. The Master report combines the latest five retained events. Deleting a website clip frees storage and prevents re-import.
 
-A local read-only Gmail bridge delivers attachments while running. Daily AI allowances are separate: 100 event-report attempts and ten master-report attempts per UTC day. Excess clips still save with queued reports. Imports pause if storage fills; existing clips are never automatically evicted. Reports are visual interpretations, not lock/access decisions.
+A local read-only Gmail bridge checks for clips about every five seconds in watch mode. The website can play a clip as soon as it is saved, while the model prepares the report. Daily allowances are 100 event-report attempts and ten master-report attempts per UTC day. Excess clips stay queued for analysis. Imports pause if the archive fills.
 
 See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and current deployment status. Local development and branch previews keep ingestion and AI disabled. No paid plan has been added.
 
 ## Run locally
 
 To connect the Pi's event journal to the website, follow
-[Device uploads](docs/DEVICE_UPLOADS.md). This adds read-only hardware activity
-to Overview; the local controller remains responsible for lock operation.
+[Device uploads](docs/DEVICE_UPLOADS.md). Overview and Cabinet show hardware
+activity. The Cabinet tab can also show package presence, package weight when
+available, and total load when the Pi sends a current reading.
 
 For the staged hardware-to-website integration work, see
 [the integration plan](docs/INTEGRATION_PLAN.md). Run `npm run test:integration`
@@ -82,7 +83,7 @@ All activity in the walkthrough at `/demo/` is fictional sample data dated Octob
 - `wrangler.jsonc`: existing Cloudflare Worker and asset configuration.
 - `docs/PROTOTYPE_DESIGN.md`: implementation decisions, data contract, visual direction, limitations, and future integration roadmap.
 
-No frontend build is needed. The integrated camera pilot provides bounded private media, Google authentication, and model inference. Device records and outgoing report notifications remain unconnected. Physical lock authority must remain local and deterministic.
+No frontend build is needed. The integrated camera pilot provides bounded private media, Google authentication, and model inference. Physical lock authority remains with the local controller.
 
 ## Future environment variables and secrets
 

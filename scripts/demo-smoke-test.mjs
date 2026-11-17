@@ -197,12 +197,38 @@ try {
   await screenshot('08-device-feed-fixture');
   await evaluate('deviceFixture.lastUpload = new Date(Date.now()-180000).toISOString(); refreshDevice()');
   assert.ok(await evaluate('document.querySelector("#device-status").textContent.includes("Uploads delayed")'));
+  await evaluate('location.hash="#cabinet";');
+  await waitFor('!document.querySelector("#cabinet-load").hidden');
+  assert.equal(await evaluate('document.querySelector("#package-presence").textContent'), 'Package status unknown');
+  assert.ok(await evaluate('document.querySelector("#library").hidden'));
+  await evaluate(`deviceFixture.load = {measured_at: new Date().toISOString(), package_present: true,
+    package_weight_g: 550, total_load_g: 870, stale: false}; refreshDevice()`);
+  assert.equal(await evaluate('document.querySelector("#package-presence").textContent'), 'Package present');
+  assert.equal(await evaluate('document.querySelector("#cabinet-load").dataset.state'), 'present');
+  assert.match(await evaluate('document.querySelector("#package-weight").textContent'), /550/);
+  assert.match(await evaluate('document.querySelector("#cabinet-total").textContent'), /870/);
+  for (const width of [390, 768, 1440]) {
+    await call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 1, mobile: width === 390});
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), `Cabinet overflows at ${width}px`);
+    if (width === 390) await screenshot('09-cabinet-mobile-fixture');
+  }
+  await screenshot('10-cabinet-desktop-fixture');
+  await evaluate('deviceFixture.load.package_weight_g = null; refreshDevice()');
+  assert.ok(await evaluate('document.querySelector("#package-weight-reading").hidden'));
+  assert.match(await evaluate('document.querySelector("#cabinet-total").textContent'), /870/);
+  await evaluate('deviceFixture.load.stale = true; refreshDevice()');
+  assert.match(await evaluate('document.querySelector("#cabinet-status").textContent'), /out of date/);
+  assert.equal(await evaluate('document.querySelector("#cabinet-total").textContent'), '—');
+  await evaluate('Object.assign(deviceFixture.load, {stale: false, package_present: false, package_weight_g: null, total_load_g: 0}); refreshDevice()');
+  assert.equal(await evaluate('document.querySelector("#package-presence").textContent'), 'No package');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".sensor-parcel")).visibility'), 'hidden');
+  assert.ok(await evaluate('document.querySelector("#package-weight-reading").hidden'));
   await evaluate('window.deviceFailure=true; refreshDevice()');
   assert.ok(await evaluate('document.querySelector("#device-status").textContent.includes("unavailable")'));
   await evaluate('loggedIn(false)');
   assert.equal(await evaluate('document.querySelectorAll("#device-events li").length'),0);
   assert.equal(errors.length,0,JSON.stringify(errors));
-  console.log('PASS: device feed empty/populated/delayed/error/sign-out states, safe text and mobile widths (fixtures)');
+  console.log('PASS: device feed and Cabinet readings, stale or missing readings, sign-out, and mobile widths (fixtures)');
   console.log(`Screenshots and downloaded reports: ${output}`);
 } finally {
   ws?.close(); chrome.kill(); await new Promise(done => server.close(done));

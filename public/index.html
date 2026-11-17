@@ -17,6 +17,7 @@
     <nav aria-label="Main navigation">
       <a href="#overview" data-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Overview</a>
       <a href="#videos" data-view="videos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg>Video library <span id="nav-count"></span></a>
+      <a href="#cabinet" data-view="cabinet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 10h16m-8-3h2m-2 7h2"/></svg>Cabinet</a>
       <a href="#master" data-view="master"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6V3Zm8 0v5h5M9 12h7M9 16h5"/></svg>Master report</a>
     </nav>
     <div class="account"><div><strong>GateKeepers</strong><span>Project account</span></div><button id="logout" class="text-button" hidden>Sign out</button></div>
@@ -31,12 +32,36 @@
     </section>
     <p id="message" role="status" aria-live="polite"></p>
     <section id="workspace" tabindex="-1" hidden>
-      <div class="heading page-heading"><div><p class="eyebrow">Front Door / Reolink</p><h1 id="page-title">Camera activity</h1><p id="page-subtitle" class="muted">Recent clips and their event summaries.</p></div></div>
-      <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first ten seconds. Watch the full clip for context.</p><p>Hardware events appear in Box activity when the Pi uploader is configured.</p></div></details></section>
+      <div class="heading page-heading"><div><p class="eyebrow" id="page-context">Front Door / Reolink</p><h1 id="page-title">Camera activity</h1><p id="page-subtitle" class="muted">Recent clips and their event summaries.</p></div></div>
+      <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first 30 seconds of each clip. Watch the full clip for context.</p></div></details></section>
+      <section id="cabinet-load" class="master cabinet-sensor" data-state="unknown" aria-labelledby="cabinet-load-title" hidden>
+        <div class="sensor-visual" aria-hidden="true">
+          <div class="sensor-illustration">
+            <span class="sensor-platform"></span>
+            <div class="sensor-parcel">
+              <span class="parcel-top"></span><span class="parcel-front"></span><span class="parcel-side"></span>
+              <span class="parcel-tape"></span><span class="parcel-tape-end"></span><span class="parcel-label"></span>
+            </div>
+          </div>
+        </div>
+        <div class="sensor-content">
+          <h2 id="cabinet-load-title">Load sensor</h2>
+          <div class="sensor-presence" role="status">
+            <span class="sensor-presence-icon" aria-hidden="true"></span><span id="package-presence">Package status unknown</span>
+          </div>
+          <dl class="cabinet-readings">
+            <div class="sensor-live-weight">
+              <dt>Live weight</dt><dd id="cabinet-total">—</dd><dd class="muted">Total platform load</dd>
+            </div>
+            <div id="package-weight-reading" hidden><dt>Package weight</dt><dd id="package-weight">—</dd></div>
+          </dl>
+          <p id="cabinet-status" class="muted">Waiting for a load sensor reading.</p>
+        </div>
+      </section>
       <section id="device-panel" class="master" aria-labelledby="device-title">
         <h2 id="device-title">Box activity</h2>
-        <p id="device-status" class="muted" role="status">Loading hardware events - </p>
-        <p class="muted">Recorded sensor and access events. Latch reports do not prove the door is secured. Camera reports are analyzed separately.</p>
+        <p id="device-status" class="muted" role="status">Loading hardware events…</p>
+        <p class="muted">Recorded sensor and keypad activity from the cabinet.</p>
         <ol id="device-events" class="device-events"></ol>
       </section>
       <section id="stats" class="stats" aria-label="Workspace overview"><div><span>Saved videos</span><strong id="saved-count">—</strong></div><div><span>Event reports</span><strong id="report-count">—</strong></div><div><span>Latest saved event</span><strong id="latest-event">—</strong></div></section>
@@ -46,7 +71,7 @@
         <div class="master-footer"><details><summary>Report details</summary><div id="master-evidence" hidden><h3>Source events</h3><ol id="master-sources"></ol></div><p class="muted">Summarizes the saved event reports, not the full videos. Separate events may involve unrelated people and activity. Sensor and access records are unavailable.</p><p id="master-provenance" class="muted"></p></details><button id="download-master" class="text-button" hidden>Download report</button></div>
       </section>
       <section id="library"><div class="heading library-heading"><h2 id="library-title">Recent events</h2><div class="library-tools"><a id="view-all" href="#videos" hidden>View all videos <span aria-hidden="true">→</span></a><label class="search-label" for="event-search" hidden><span class="sr-only">Search loaded events</span><input id="event-search" type="search" placeholder="Search loaded events…"></label></div></div><div id="events"></div><div id="library-error" class="empty-state" hidden><h3>Events could not be loaded</h3><p>Check your connection. Updates will retry automatically.</p></div><div id="empty-library" class="empty-state" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg><h3>No saved videos</h3><p id="empty-description"></p></div><div id="no-results" class="empty-state" hidden><h3>No matching events</h3><p>Try a camera name, date, or word from a report.</p><button id="clear-search" class="secondary">Clear search</button></div><div id="library-pages" class="heading" hidden><p id="page-count" class="muted"></p><button id="load-more" class="secondary" hidden>Load more videos</button></div></section>
-      <footer class="workspace-footer"><span>AI reports may miss details. Review the original clip.</span><span>Built with Llama · Cloudflare Workers AI</span></footer>
+      <footer class="workspace-footer" id="camera-footer"><span>AI reports may miss details. Review the original clip.</span><span>Built with Llama · Cloudflare Workers AI</span></footer>
     </section>
   </main>
   <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
