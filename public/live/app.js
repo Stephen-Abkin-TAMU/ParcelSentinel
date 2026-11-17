@@ -386,15 +386,19 @@ async function refreshDevice() {
 
 const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'unit', unit: 'gram' });
 function renderCabinet(load, unavailable = 'Waiting for a load sensor reading.') {
-  const fresh = load && !load.stale;
+  const fresh = Boolean(load && !load.stale);
   const present = fresh && load.package_present;
+  const state = !fresh ? 'unknown' : present ? 'present' : 'empty';
+  const presenceText = { unknown: 'Package status unknown', present: 'Package present', empty: 'No package' }[state];
+  const presence = $('#package-presence');
+  $('#cabinet-load').dataset.state = state;
+  if (presence.textContent !== presenceText) presence.textContent = presenceText;
+
   $('#cabinet-status').textContent = !load ? unavailable : load.stale
     ? `Reading is out of date · Last reading ${new Date(load.measured_at).toLocaleString()}`
     : `Measured ${new Date(load.measured_at).toLocaleString()}`;
-  $('#package-presence').textContent = fresh ? (present ? 'Present' : 'Empty') : 'Unknown';
-  $('#package-weight-reading').hidden = fresh && !present;
-  $('#package-weight').textContent = present
-    ? (load.package_weight_g == null ? 'See total load' : grams.format(load.package_weight_g))
-    : '—';
+  const packageWeight = present ? load.package_weight_g : null;
+  $('#package-weight-reading').hidden = packageWeight == null;
+  $('#package-weight').textContent = packageWeight == null ? '—' : grams.format(packageWeight);
   $('#cabinet-total').textContent = fresh ? grams.format(load.total_load_g) : '—';
 }

@@ -34,14 +34,29 @@
     <section id="workspace" tabindex="-1" hidden>
       <div class="heading page-heading"><div><p class="eyebrow" id="page-context">Front Door / Reolink</p><h1 id="page-title">Camera activity</h1><p id="page-subtitle" class="muted">Recent clips and their event summaries.</p></div></div>
       <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first 30 seconds of each clip. Watch the full clip for context.</p></div></details></section>
-      <section id="cabinet-load" class="master" aria-labelledby="cabinet-load-title" hidden>
-        <h2 id="cabinet-load-title">Package and load</h2>
-        <p id="cabinet-status" class="muted" role="status">Waiting for a load sensor reading.</p>
-        <dl class="cabinet-readings">
-          <div><dt>Package</dt><dd id="package-presence">—</dd></div>
-          <div id="package-weight-reading"><dt>Package weight</dt><dd id="package-weight">—</dd></div>
-          <div><dt>Total load</dt><dd id="cabinet-total">—</dd></div>
-        </dl>
+      <section id="cabinet-load" class="master cabinet-sensor" data-state="unknown" aria-labelledby="cabinet-load-title" hidden>
+        <div class="sensor-visual" aria-hidden="true">
+          <div class="sensor-illustration">
+            <span class="sensor-platform"></span>
+            <div class="sensor-parcel">
+              <span class="parcel-top"></span><span class="parcel-front"></span><span class="parcel-side"></span>
+              <span class="parcel-tape"></span><span class="parcel-tape-end"></span><span class="parcel-label"></span>
+            </div>
+          </div>
+        </div>
+        <div class="sensor-content">
+          <h2 id="cabinet-load-title">Load sensor</h2>
+          <div class="sensor-presence" role="status">
+            <span class="sensor-presence-icon" aria-hidden="true"></span><span id="package-presence">Package status unknown</span>
+          </div>
+          <dl class="cabinet-readings">
+            <div class="sensor-live-weight">
+              <dt>Live weight</dt><dd id="cabinet-total">—</dd><dd class="muted">Total platform load</dd>
+            </div>
+            <div id="package-weight-reading" hidden><dt>Package weight</dt><dd id="package-weight">—</dd></div>
+          </dl>
+          <p id="cabinet-status" class="muted">Waiting for a load sensor reading.</p>
+        </div>
       </section>
       <section id="device-panel" class="master" aria-labelledby="device-title">
         <h2 id="device-title">Box activity</h2>
