@@ -310,17 +310,17 @@ test('event inference carries exact image bytes and applies the cabinet context 
   const {env} = setup({AI: {async run(model, input) {
     assert.equal(input.image, 'data:image/jpeg;base64,/9j/2Q==');
     assert.ok(input.messages.every(m => typeof m.content === 'string'));
-    assert.match(input.messages[1].content, /action or gesture/);
-    inputs.push(input.messages[0].content);
-    return {response: inputs.length === 1 ? 'A delivery person places a package inside ParcelSentinel at the front door.' : report.summary};
+    inputs.push(input.messages.map(message => message.content).join(' '));
+    return {response: inputs.length === 1 ? 'A delivery person places a package inside ParcelSentinel.' : report.summary};
   }}});
   assert.equal((await (await cameraRoute(upload(env),env)).json()).reportStatus, 'ready');
   assert.equal((await (await cameraRoute(upload(env, 1, { ...metadata, camera: 'Side Yard' }),env)).json()).reportStatus, 'ready');
-  assert.match(inputs[0], /camera is at the front door/);
-  assert.match(inputs[0], /wooden cabinet in its view is ParcelSentinel/);
-  assert.match(inputs[0], /When the placement is visible/);
-  assert.match(inputs[0], /When someone takes a package out/);
-  assert.match(inputs[0], /walking by is insufficient evidence of a delivery/);
+  assert.match(inputs[0], /Front Door camera/);
+  assert.match(inputs[0], /wooden cabinet with a hinged front panel is ParcelSentinel/);
+  assert.match(inputs[0], /reaching into the open cabinet with it, then stepping back without it/);
+  assert.match(inputs[0], /pulling a box out shows package removal/);
+  assert.match(inputs[0], /If the transfer is unclear or never happens/);
+  assert.match(inputs[1], /action or gesture/);
   assert.doesNotMatch(inputs[1], /ParcelSentinel|Front Door/);
 });
 test('reanalysis requires ingestion auth, preserves video, and runs once per version', async () => {
