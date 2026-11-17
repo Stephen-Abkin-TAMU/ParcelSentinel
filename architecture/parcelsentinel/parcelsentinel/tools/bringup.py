@@ -242,6 +242,13 @@ def cmd_winch(args, cfg):
         if not hal.close_door():
             return [("winch", FAIL, "CLOSE_DOOR rejected (reason in the warning above)")]
         t0 = time.monotonic() + 1.0  # the motor starts after the warning beep
+        # The ESP32 acks first and reports winch=CLOSING just after; don't read
+        # the stale IDLE in between as "stopped".
+        while hal.winch_state() == protocol.WINCH_IDLE and time.monotonic() < t0:
+            hal.wait_event(timeout=0.02)
+        if hal.winch_state() == protocol.WINCH_IDLE:
+            hal.stop_winch()
+            return [("winch", FAIL, "ESP32 accepted CLOSE_DOOR but never reported CLOSING")]
         print(f"{stamp()} closing; limit {limit:.0f}s of reeling")
         result = None
         try:
