@@ -40,7 +40,7 @@ Google SSO restricts viewing to csce483gate@gmail.com. The ingestion key authori
 
 Gmail stays strictly read-only: IMAP EXAMINE and BODY.PEEK only. No send, draft, delete, mark-read, label, archive, or move operation is implemented. Deleting website clips never changes Gmail or local downloaded copies.
 
-New event reports target 1–2 short sentences about visible actions/gestures and the recognizable setting, without a parcel-specific assumption. A complete-sentence formatter enforces two sentences and 60 words, strips introductory image boilerplate and trailing notes, and rejects numbered-frame narration. Master reports target 2–3 sentences, bounded at 90 words. These checks do not establish visual accuracy: Llama can still misread gestures or objects. No identity, intent, theft, authorization, audio, lock state, or package-sensor state is inferred. Cloud AI cannot control the physical lock.
+New event reports target one or two short sentences about the visible action and setting. For the Front Door camera, the prompt identifies the wooden delivery cabinet as ParcelSentinel and asks the model to describe visible package placements and removals. Opening the cabinet or carrying a box nearby is insufficient evidence of a delivery. A complete-sentence formatter enforces two sentences and 60 words and filters out recording boilerplate and numbered-frame narration. Master reports target two or three sentences, bounded at 90 words. Review the original clip when an action is ambiguous. Physical lock authority remains with the cabinet controller.
 
 ### Correcting outdated analyses
 
