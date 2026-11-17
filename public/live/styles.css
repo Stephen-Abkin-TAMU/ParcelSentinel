@@ -219,3 +219,11 @@ dialog h2 { margin-bottom: 16px; }
 .device-events li { padding: 12px 0; border-bottom: 1px solid #dfe5df; overflow-wrap: anywhere; }
 .device-events strong, .device-events span { display: block; }
 .device-events span { color: #64736b; margin-top: 4px; font-size: 13px; }
+.cabinet-readings { display: flex; flex-wrap: wrap; gap: 24px 48px; margin: 24px 0 0; }
+.cabinet-readings dt { color: var(--muted); font-size: 12px; }
+.cabinet-readings dd { margin: 6px 0 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cabinet-readings { gap: 16px 28px; }
+  .cabinet-readings dd { font-size: 18px; }
+}

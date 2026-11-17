@@ -40,6 +40,31 @@ The terminal must remain running; an auto-start service is not installed.
    Perform a keypad/door/package cycle and check the recorded timestamps and
    events. Server receipt time may differ from Pi event time during a backlog.
 
+## Cabinet load readings
+
+The Cabinet tab uses the same signed-in device feed. A Pi-side sensor adapter
+can send a current load reading with any batch, including an empty batch, using
+the existing device credential. The Pi journal uploader works with its existing
+event-only payload.
+
+```json
+{
+  "events": [],
+  "load": {
+    "measured_at": "2026-11-17T18:30:00Z",
+    "package_present": true,
+    "total_load_g": 870
+  }
+}
+```
+
+Use the time the controller sampled the sensor. Send a valid sample every
+30 seconds while the sensor is healthy. The API keeps one latest sample and
+marks it stale after 75 seconds. The tab shows unknown presence for stale or
+missing readings. Include `package_weight_g` only if the device has an
+independent weight for that parcel. The existing load cells report the combined
+platform load. The current Pi uploader does not yet send live load samples.
+
 ## Behavior and limits
 
 - Dedicated Bearer authentication is required for POST `/api/device/events`.

@@ -333,6 +333,7 @@ export class CameraEvents {
     });
   }
   async ingest(request, reanalyze = false) {
+    const backgroundReport = !reanalyze && request.headers.get('Prefer') === 'respond-async';
     let meta, video, image;
     try {
       const body = await limitedBody(request, LIMITS.videoBytes + LIMITS.imageBytes + 16384);
@@ -364,7 +365,7 @@ export class CameraEvents {
         Object.assign(existing, { frameSeconds: meta.frameSeconds, rotationDegrees: meta.rotationDegrees,
           accountedBytes: event.accountedBytes, analysisVersion: REPORT_STYLE, report: null,
           reportStatus: 'queued', reanalyzedAt: new Date().toISOString() });
-        delete existing.reportDraft; delete existing.reportError;
+        delete existing.reportDraft; delete existing.reportError; delete existing.reportFinishedAt;
         await tx.put(`frames:${id}`, image); await tx.put(`event:${id}`, existing);
         await tx.put(`queue:${id}`, id); await tx.put('archive', archive); await tx.delete('master');
         return 'requeued';
@@ -387,6 +388,7 @@ export class CameraEvents {
     if (result === 'missing') return json({ id, duplicate: true, missing: true });
     if (result === 'busy' || result === 'mismatch') return json({ error: 'Clip is being analyzed or metadata does not match.' }, 409);
     if (result === 'full') return json({ error: 'Storage is full. Delete saved clips to make room. Existing clips are retained.', code: 'storage_full' }, 507);
+    if (backgroundReport) return json({ id, reportStatus: 'queued' }, 201);
     const generated = await this.generateEvent(id);
     return json({ id, reportStatus: generated.reportStatus || 'queued' }, 201);
   }
@@ -421,7 +423,11 @@ export class CameraEvents {
         // Private diagnostic only; the UI never presents this as a validated report.
         if (typeof responseText === 'string') event.reportDraft = responseText.slice(0, 12000);
       }
+    } else {
+      event.reportStatus = 'failed';
+      event.reportError = 'The clip is saved, but the sampled frames could not be loaded.';
     }
+    event.reportFinishedAt = new Date().toISOString();
     await this.storage.transaction(async tx => {
       if (await tx.get(`event:${id}`) && !await tx.get(`deleted:${id}`)) {
         await tx.put(`event:${id}`, event);

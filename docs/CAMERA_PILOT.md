@@ -1,6 +1,6 @@
 # Camera archive and reports
 
-## Current behavior — October 23, 2026
+## Current behavior
 
 
 - No lifetime clip-count cap and no automatic deletion. Originals, sampled images, and reports stay until viewer-confirmed deletion.
@@ -17,10 +17,20 @@
 Run from the repository with the existing local virtual environment:
 
 ```sh
-.venv/bin/python -u scripts/camera_bridge.py --since 23-Oct-2026 --use-keychain --rotation 0 --watch
+.venv/bin/python -u scripts/camera_bridge.py --use-keychain --watch
 ```
 
-The bridge checks Gmail every 60 seconds. It scans matching UIDs oldest-first, remembers handled UIDs with UIDVALIDITY and content fingerprints, and handles up to 50 new messages per cycle before continuing the backlog next cycle. A queued or failed report does not halt clip imports. Before each scan it processes up to ten queued reports. Temporary connection errors and full storage are retried in watch mode.
+Watch mode checks Gmail again about five seconds after each successful scan. Use
+`--poll-seconds` to change the interval and `--since DD-Mon-YYYY` to backfill
+older mail. It scans matching UIDs oldest-first and records handled UIDs with
+UIDVALIDITY and content fingerprints. The Worker stores each clip and contact
+sheet before the report worker calls the model. The report worker wakes for new
+uploads and checks saved work every 30 seconds when idle. The visible website
+refreshes camera activity every five seconds, including while a clip plays.
+Report details show when the clip was saved and when analysis finished. Camera
+recording and SMTP delivery happen before the inbox check and can add delay.
+The bridge retries connection failures and storage exhaustion after at least
+30 seconds.
 
 The Mac must remain awake and the process must remain running. Cloudflare hosts storage, the site, and AI; it does not independently poll Gmail. No auto-start service or scheduled task is installed. The existing Keychain entries are `ParcelSentinel Gmail bridge` (project email as account) and `ParcelSentinel ingestion` (production origin as account). Secrets never enter source files or command arguments. Local dedup state is in ignored `.camera-pilot/bridge.sqlite3`; keep it across restarts.
 

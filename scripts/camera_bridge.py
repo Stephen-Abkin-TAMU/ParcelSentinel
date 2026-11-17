@@ -13,6 +13,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from email import policy
@@ -121,10 +122,12 @@ def parse_camera_email(raw, sender, timezone):
     return {'camera': match[1], 'timestamp': timestamp, 'detection': 'Person Detected'}, video
 
 
-def request_json(base, key, path, body=None, content_type=None):
+def request_json(base, key, path, body=None, content_type=None, *, background_report=False):
     headers = {'Authorization': f'Bearer {key}', 'User-Agent': 'ParcelSentinel/1.0'}
     if content_type:
         headers['Content-Type'] = content_type
+    if background_report:
+        headers['Prefer'] = 'respond-async'
     request = Request(base + '/api/live/' + path, data=body, headers=headers)
     try:
         with build_opener(NoRedirect).open(request, timeout=180) as response:
@@ -156,9 +159,31 @@ def process(metadata, video, args, key):
         print(f'Prepared {len(times)} frames from a {duration:g}s original. No upload or AI call made. Files: {output.resolve()}')
         return {'id': hashlib.sha256(video).hexdigest(), 'reportStatus': 'dry_run'}
     body, content_type = multipart(metadata, video, frames)
-    result = request_json(args.url, key, 'reports/reanalyze' if getattr(args, 'reanalyze_existing', False) else 'ingest', body, content_type)
-    print(f'Event {result["id"][:12]}: ' + ('already saved' if result.get('duplicate') else result.get('reportStatus', 'saved')))
+    options = {'background_report': True} if getattr(args, 'watch', False) else {}
+    result = request_json(args.url, key, 'reports/reanalyze' if getattr(args, 'reanalyze_existing', False) else 'ingest', body, content_type, **options)
+    if result.get('reportStatus') == 'queued' and options:
+        args.report_wake.set()
+    age = max(0, (datetime.now().astimezone() - datetime.fromisoformat(metadata['timestamp'])).total_seconds())
+    status = 'already handled' if result.get('duplicate') else result.get('reportStatus', 'saved')
+    print(f'Event {result["id"][:12]}: {status} ({age:.1f}s since camera event)', flush=True)
     return result
+
+
+def run_reports(url, key, wake, stop):
+    """Drain saved reports independently of Gmail reads and clip uploads."""
+    while not stop.is_set():
+        wake.wait(30)
+        wake.clear()
+        if stop.is_set():
+            return
+        try:
+            while not stop.is_set():
+                result = request_json(url, key, 'reports/process', b'{}', 'application/json')
+                if not result.get('processed'):
+                    break
+                print(f'Report {result["id"][:12]}: {result["reportStatus"]}', flush=True)
+        except (RuntimeError, OSError):
+            print('Report worker could not reach the website. Saved clips will stay available.', flush=True)
 
 
 def poll_inbox(args, password, key, state):
@@ -222,7 +247,9 @@ def main():
     parser.add_argument('--timezone', default='America/Chicago')
     parser.add_argument('--since', default=datetime.now(ZoneInfo('America/Chicago')).strftime('%d-%b-%Y'), help='Oldest email date, e.g. 23-Oct-2026')
     parser.add_argument('--reanalyze-existing', action='store_true', help='Replace outdated analyses of retained clips once per report version; never import missing clips')
-    parser.add_argument('--watch', action='store_true', help='Poll every 60 seconds; keep clips until manually deleted')
+    parser.add_argument('--watch', action='store_true', help='Keep checking for camera mail and processing saved reports')
+    parser.add_argument('--poll-seconds', type=int, default=5, choices=range(5, 301), metavar='5–300',
+                        help='Seconds between inbox checks in watch mode (default: 5)')
     parser.add_argument('--use-keychain', action='store_true', help='Read previously saved project credentials from macOS Keychain')
     parser.add_argument('--file', type=Path, help='Upload one local MP4 instead of reading Gmail')
     parser.add_argument('--timestamp', help='Timezone-qualified camera event time, required with --file')
@@ -253,23 +280,38 @@ def main():
         return
     password = os.environ.get('CAMERA_GMAIL_APP_PASSWORD') or (keychain_secret('ParcelSentinel Gmail bridge', args.email) if args.use_keychain else getpass.getpass('Project Gmail app password (hidden; not saved): '))
     state_dir = Path('.camera-pilot'); state_dir.mkdir(mode=0o700, exist_ok=True)
-    with sqlite3.connect(':memory:' if args.reanalyze_existing else state_dir / 'bridge.sqlite3') as state:
-        state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
-        while True:
-            try:
-                if not args.dry_run:
-                    for _ in range(10):
-                        if not request_json(args.url, key, 'reports/process', b'{}', 'application/json').get('processed'):
-                            break
-                if not poll_inbox(args, password.replace(' ', ''), key, state) or not args.watch:
-                    break
-            except StorageFull as error:
-                print(str(error), flush=True)
-                if not args.watch: raise
-            except (RuntimeError, OSError, imaplib.IMAP4.error):
-                if not args.watch: raise
-                print('Import connection interrupted. Retrying in 60 seconds; no mailbox changes made.', flush=True)
-            time.sleep(60)
+    report_stop = threading.Event()
+    args.report_wake = threading.Event()
+    if args.watch and not args.dry_run:
+        args.report_wake.set()  # Pick up previously queued reports at startup.
+        threading.Thread(target=run_reports, args=(args.url, key, args.report_wake, report_stop),
+                         daemon=True).start()
+    try:
+        with sqlite3.connect(':memory:' if args.reanalyze_existing else state_dir / 'bridge.sqlite3') as state:
+            state.execute('CREATE TABLE IF NOT EXISTS processed (fingerprint TEXT PRIMARY KEY, accepted INTEGER NOT NULL)')
+            while True:
+                delay = args.poll_seconds
+                try:
+                    if not args.watch and not args.dry_run:
+                        for _ in range(10):
+                            if not request_json(args.url, key, 'reports/process', b'{}', 'application/json').get('processed'):
+                                break
+                    if not poll_inbox(args, password.replace(' ', ''), key, state) or not args.watch:
+                        break
+                except StorageFull as error:
+                    if not args.watch:
+                        raise
+                    print(str(error), flush=True)
+                    delay = max(delay, 30)
+                except (RuntimeError, OSError, imaplib.IMAP4.error):
+                    if not args.watch:
+                        raise
+                    delay = max(delay, 30)
+                    print(f'Import connection interrupted. Retrying in {delay} seconds.', flush=True)
+                time.sleep(delay)
+    finally:
+        report_stop.set()
+        args.report_wake.set()
 
 
 if __name__ == '__main__':

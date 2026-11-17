@@ -54,3 +54,26 @@ test('empty heartbeat does not create an event', async () => {
   assert.equal(await storage.get('device-count'),0);
   assert.ok(await storage.get('device-last-upload'));
 });
+test('cabinet readings remain separate from event history and stale retries cannot replace them', async () => {
+  const storage = new Storage();
+  const read = async () => (await deviceStorage(new Request(url), storage)).json();
+  const postLoad = load => deviceStorage(new Request(url, {
+    method: 'POST', body: JSON.stringify({ events: [], load }),
+  }), storage);
+  assert.equal((await read()).load, null);
+  const reading = { measured_at: new Date(Date.now() - 1000).toISOString(),
+    package_present: true, package_weight_g: 550, total_load_g: 870 };
+  assert.equal((await postLoad(reading)).status, 200);
+  assert.deepEqual((await read()).load, { ...reading, stale: false });
+  assert.equal((await read()).stored, 0);
+  assert.equal((await postLoad({ ...reading, measured_at: '2025-01-01T00:00:00Z', total_load_g: 0 })).status, 200);
+  assert.equal((await read()).load.total_load_g, 870);
+  assert.equal((await postLoad({ ...reading, package_present: false })).status, 400);
+  const empty = { measured_at: new Date().toISOString(), package_present: false, total_load_g: 0 };
+  assert.equal((await postLoad(empty)).status, 200);
+  assert.deepEqual((await read()).load, { ...empty, package_weight_g: null, stale: false });
+  const disconnected = new Storage();
+  await disconnected.put('device-load-snapshot', { ...empty, measured_at: '2025-01-01T00:00:00Z' });
+  await deviceStorage(post([]), disconnected);
+  assert.equal((await (await deviceStorage(new Request(url), disconnected)).json()).load.stale, true);
+});

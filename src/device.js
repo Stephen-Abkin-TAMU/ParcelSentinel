@@ -2,6 +2,8 @@ import { session } from './auth.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const SNAPSHOT_AGE_MS = 75_000;
+const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 const fields = {
   access_granted: ['purpose'], access_denied: ['reason'], unlock_result: ['confirmed', 'duration_s'],
   door_opened: [], door_closed: [], package_placed: ['weight_g'], package_removed: ['weight_g'],
@@ -28,6 +30,21 @@ export function validateEvent(e) {
   return { event_id: e.event_id, boot_id: e.boot_id, schema_version: 1, sequence: e.sequence,
     monotonic_s: e.monotonic_s, occurred_at: e.occurred_at, kind: e.kind, data };
 }
+
+function validateSnapshot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => !['measured_at', 'package_present', 'total_load_g', 'package_weight_g'].includes(key))) {
+    throw new Error('Invalid load snapshot');
+  }
+  const { measured_at, package_present, total_load_g, package_weight_g = null } = value;
+  const measured = typeof measured_at === 'string' && TIMESTAMP.test(measured_at) ? Date.parse(measured_at) : NaN;
+  if (!Number.isFinite(measured) || measured > Date.now() + 30_000 || typeof package_present !== 'boolean' ||
+      !Number.isFinite(total_load_g) || Math.abs(total_load_g) > 1e7 ||
+      (package_weight_g !== null && (!package_present || !Number.isFinite(package_weight_g) || package_weight_g < 0 || package_weight_g > 1e7))) {
+    throw new Error('Invalid load reading');
+  }
+  return { measured_at: new Date(measured).toISOString(), package_present, total_load_g, package_weight_g };
+}
 export async function deviceRoute(request, env) {
   const path = new URL(request.url).pathname;
   if (!path.startsWith('/api/device/')) return null;
@@ -49,10 +66,13 @@ export async function deviceRoute(request, env) {
 export async function deviceStorage(request, storage) {
   if (request.method === 'GET') {
     const entries = await storage.list({ prefix: 'device-index:', limit: 50 });
+    const snapshot = await storage.get('device-load-snapshot');
     return json({ events: [...entries.values()], lastUpload: await storage.get('device-last-upload') || null,
-      stored: await storage.get('device-count') || 0, capacity: 100000 });
+      stored: await storage.get('device-count') || 0, capacity: 100000, load: snapshot
+        ? { ...snapshot, stale: Date.now() - Date.parse(snapshot.measured_at) >= SNAPSHOT_AGE_MS }
+        : null });
   }
-  let events;
+  let events, snapshot;
   try {
     const reader = request.body?.getReader();
     if (!reader) throw new Error('Missing body');
@@ -64,8 +84,9 @@ export async function deviceStorage(request, storage) {
       chunks.push(value);
     }
     const batch = JSON.parse(await new Blob(chunks).text());
-    if (!Array.isArray(batch.events) || batch.events.length > 50 || Object.keys(batch).some(k => k !== 'events')) throw new Error('Invalid batch');
+    if (!Array.isArray(batch?.events) || batch.events.length > 50 || Object.keys(batch).some(k => !['events', 'load'].includes(k))) throw new Error('Invalid batch');
     events = batch.events.map(validateEvent);
+    if (Object.hasOwn(batch, 'load')) snapshot = validateSnapshot(batch.load);
     if (new Set(events.map(e => e.event_id)).size !== events.length) throw new Error('Repeated event ID in batch');
   } catch (error) { return json({ error: error.message }, 400); }
   return storage.transaction(async tx => {
@@ -81,6 +102,10 @@ export async function deviceStorage(request, storage) {
       count++;
       await tx.put(`device-id:${event.event_id}`, JSON.stringify(event));
       await tx.put(`device-index:${String(1000000000 - count).padStart(10, '0')}`, { ...event, received_at: new Date().toISOString() });
+    }
+    if (snapshot) {
+      const previous = await tx.get('device-load-snapshot');
+      if (!previous || snapshot.measured_at > previous.measured_at) await tx.put('device-load-snapshot', snapshot);
     }
     await tx.put('device-count', count);
     await tx.put('device-last-upload', new Date().toISOString());

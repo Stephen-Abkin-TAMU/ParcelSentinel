@@ -82,6 +82,32 @@ test('private media supports byte ranges across stored chunks, suffixes, and HEA
   assert.equal((await get('bytes=600000-')).status, 416); assert.equal((await get('bytes=0-2,5-8')).status, 416);
   const head = await get('bytes=0-9', 'HEAD'); assert.equal(head.status, 206); assert.equal(head.headers.get('content-length'), '10'); assert.equal(await head.text(), '');
 });
+test('watch-mode ingest exposes playable media before the report worker finishes', async () => {
+  let beginModel, finishModel;
+  const callingModel = new Promise(resolve => { beginModel = resolve; });
+  const { env } = setup({ AI: { run() { beginModel(); return new Promise(resolve => { finishModel = resolve; }); } } });
+  const request = upload(env);
+  request.headers.set('Prefer', 'respond-async');
+  const saved = await cameraRoute(request, env);
+  assert.equal(saved.status, 201);
+  const { id, reportStatus } = await saved.json();
+  assert.equal(reportStatus, 'queued');
+
+  const cookie = await signIn(env);
+  const process = cameraRoute(new Request(base + '/api/live/reports/process', {
+    method: 'POST', headers: { Authorization: `Bearer ${env.CAMERA_INGEST_KEY}` }
+  }), env);
+  await callingModel;
+  const media = await cameraRoute(getPrivate(`events/${id}/video`, cookie), env);
+  assert.equal((await media.arrayBuffer()).byteLength, 600000);
+  const pending = await (await cameraRoute(getPrivate('events', cookie), env)).json();
+  assert.equal(pending.events[0].reportStatus, 'pending');
+
+  finishModel({ response: JSON.stringify(report) });
+  assert.equal((await (await process).json()).reportStatus, 'ready');
+  const ready = await (await cameraRoute(getPrivate('events', cookie), env)).json();
+  assert.ok(Date.parse(ready.events[0].reportFinishedAt) >= Date.parse(ready.events[0].receivedAt));
+});
 test('failed AI calls consume one slot and are not retried by duplicate uploads', async () => {
   let calls = 0; const { env, storage } = setup({ AI: { async run() { calls++; throw new Error('provider credential should never leak'); } } });
   const result = await (await cameraRoute(upload(env), env)).json(); assert.equal(result.reportStatus, 'failed');
