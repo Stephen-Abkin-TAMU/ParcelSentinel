@@ -8,6 +8,7 @@ service first so it releases the serial port:
     .venv/bin/python tools/bringup.py inputs          # live sensor monitor
     .venv/bin/python tools/bringup.py latch --seconds 2
     .venv/bin/python tools/bringup.py loadcell --known-g 1000
+    .venv/bin/python tools/bringup.py winch --limit 15  # time one door close
 Global flags go BEFORE the subcommand:
     python tools/bringup.py --mock inputs             # laptop demo, no hardware
     python tools/bringup.py -y outputs                # skip confirmations
@@ -218,6 +219,58 @@ def cmd_latch(args, cfg):
     return res
 
 
+def cmd_winch(args, cfg):
+    """Run one door-winch close and time it. The ESP32 stops on its own when the
+    reed reads closed; this stops it after --limit seconds of reeling (or on
+    Ctrl-C) and waits until the line has been paid back out."""
+    hal = open_hal(args, cfg)
+    try:
+        hal.ping()       # the ESP32 refuses CLOSE_DOOR until the Pi has proven it is alive
+        time.sleep(0.5)  # after a reset the first report precedes the reed read
+        if hal.winch_state() == protocol.WINCH_FAULT:
+            print("clearing a winch FAULT left from an earlier run")
+            hal.stop_winch()
+            time.sleep(0.3)
+        if not hal.door_is_open():
+            return [("winch", FAIL, "door reads closed: open it fully (magnet away) and rerun")]
+        limit = args.limit
+        if not (args.yes or args.mock):
+            print(f"\nThe winch will reel in for up to {limit:.0f}s after a 1 s beep. "
+                  "Keep hands clear; Ctrl-C stops it.")
+            if input("Type YES to continue: ").strip() != "YES":
+                return [("winch", SKIP, "aborted by user")]
+        if not hal.close_door():
+            return [("winch", FAIL, "CLOSE_DOOR rejected (reason in the warning above)")]
+        t0 = time.monotonic() + 1.0  # the motor starts after the warning beep
+        print(f"{stamp()} closing; limit {limit:.0f}s of reeling")
+        result = None
+        try:
+            while result is None:
+                hal.wait_event(timeout=0.05)
+                reeled = max(0.0, time.monotonic() - t0)
+                if not hal.door_is_open():
+                    result = ("winch", PASS, f"door closed after {reeled:.1f}s of reeling")
+                elif hal.winch_state() != protocol.WINCH_CLOSING:
+                    result = ("winch", FAIL, f"ESP32 stopped after {reeled:.1f}s "
+                              f"(winch={hal.winch_state()}; see `-v` for its log)")
+                elif reeled >= limit:
+                    hal.stop_winch()
+                    result = ("winch", WARN, f"door NOT closed after {limit:.0f}s of reeling: "
+                              "stopped; raise --limit if it was still moving smoothly")
+        except KeyboardInterrupt:
+            hal.stop_winch()
+            result = ("winch", SKIP, f"stopped by Ctrl-C after {time.monotonic() - t0:.1f}s")
+        print(f"{stamp()} {result[2]}; waiting for the line to pay out...")
+        t1 = time.monotonic()
+        while (hal.winch_state() not in (protocol.WINCH_IDLE, protocol.WINCH_FAULT)
+               and time.monotonic() - t1 < limit + 15):
+            hal.wait_event(timeout=0.1)
+        return [result, ("winch-release", PASS if hal.winch_state() == protocol.WINCH_IDLE else WARN,
+                         f"winch {hal.winch_state()} after {time.monotonic() - t1:.1f}s of pay-out")]
+    finally:
+        hal.close()
+
+
 def cmd_loadcell(args, cfg):
     """Tare and calibrate the two load cells (stored in ESP32 flash), then check the reading."""
     hal = open_hal(args, cfg)
@@ -380,6 +433,8 @@ def main(argv=None) -> int:
     p.add_argument("--test-clamp", action="store_true", help="also verify max_unlock_s clamp")
     p = sub.add_parser("loadcell", help="tare + calibrate the two load cells with a known weight")
     p.add_argument("--known-g", type=float, default=1000.0, help="calibration weight in grams")
+    p = sub.add_parser("winch", help="run one door-winch close and time it (door open, line attached)")
+    p.add_argument("--limit", type=float, default=15.0, help="max seconds of reeling before stopping")
     sub.add_parser("serial", help="raw ESP32 link check: state message + PING ack")
     p = sub.add_parser("camera", help="grab and save one frame")
     p.add_argument("--out", default="bringup_frame.jpg")
@@ -390,7 +445,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     handlers = {"info": cmd_info, "inputs": cmd_inputs, "outputs": cmd_outputs,
-                "latch": cmd_latch, "loadcell": cmd_loadcell, "serial": cmd_serial, "camera": cmd_camera, "all": cmd_all}
+                "latch": cmd_latch, "loadcell": cmd_loadcell, "winch": cmd_winch,
+                "serial": cmd_serial, "camera": cmd_camera, "all": cmd_all}
     return print_summary(handlers[args.cmd](args, HardwareConfig()))
 
 
