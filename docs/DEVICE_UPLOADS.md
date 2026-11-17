@@ -73,8 +73,8 @@ with a timezone. Keep the same start time while continuously observing a
 closed door. Begin a new window after an opening, controller restart, or sensor
 link interruption. The website keeps the latest 32 windows and accepts
 completed coverage through the current time. Synchronize the camera and Pi
-clocks before using the one-minute check. The current uploader sends journal
-events and heartbeats. A heartbeat supplies no door coverage.
+clocks to compare timestamps. The current uploader sends journal events and
+heartbeats. A heartbeat supplies no door coverage.
 
 ## Behavior and limits
 

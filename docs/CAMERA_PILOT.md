@@ -42,14 +42,15 @@ Gmail stays strictly read-only: IMAP EXAMINE and BODY.PEEK only. No send, draft,
 
 New event reports target one or two short sentences about the visible action and setting. For the Front Door camera, the prompt identifies the wooden delivery cabinet as ParcelSentinel and asks the model to describe visible package placements and removals. Opening the cabinet or carrying a box nearby is insufficient evidence of a delivery. A complete-sentence formatter enforces two sentences and 60 words and filters out recording boilerplate and numbered-frame narration. Master reports target two or three sentences, bounded at 90 words. Review the original clip when an action is ambiguous. Physical lock authority remains with the cabinet controller.
 
-Front Door summaries begin with **Passerby:** for a visible walk-by that leaves
-the cabinet alone. They begin with **Cabinet interaction:** for visible contact
-without a visible opening. The website changes the latter to **Suspicious
-activity:** only when a continuous closed-door sensor window covers the
-interaction and at least 60 seconds afterward. Pre-roll and the last possible
-sample time are included when checking coverage. Normal deliveries and door
-openings keep their descriptive summaries. Email clips alone are too short
-to establish that the door stayed closed.
+Front Door summaries begin with **Passerby:** for a visible walk-by and
+**Cabinet interaction:** for ordinary contact. **THIEF!** marks possible
+tampering. The camera path requires repeated pulling, prying, or forcing at
+sample times at least three seconds apart, with the top keypad visible and
+untouched. The keypad path requires a visible keypad interaction and a series
+of denied PIN attempts spanning at least three minutes in the device journal.
+An opening, granted access, controller reconnect, or gap of more than a minute
+breaks the series. The camera emails show short clips, so longer keypad checks
+depend on the Pi journal feed.
 
 ### Correcting outdated analyses
 

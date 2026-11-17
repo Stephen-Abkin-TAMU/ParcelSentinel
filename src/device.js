@@ -58,9 +58,6 @@ function validateClosedWindow(value) {
   return { from, through };
 }
 
-export async function readClosedDoorWindows(storage) {
-  return json({ windows: await storage.get('device-closed-door-windows') || [] });
-}
 export async function deviceRoute(request, env) {
   const path = new URL(request.url).pathname;
   if (!path.startsWith('/api/device/')) return null;
