@@ -68,7 +68,12 @@ class MockHAL(HAL):
 
     def simulate_pin(self, pin: str) -> None:
         if pin.startswith("*"):
-            self._winch_stop_now()  # firmware: '*' cuts the motor in any phase, no pay-back
+            # firmware: '*' cuts the motor in any phase (no pay-back); with the
+            # winch still and nothing typed, it releases line instead.
+            if not self._winch_stop_now() and pin == "*":
+                self._winch_star_release()
+            if pin == "*":
+                return  # a lone '*' never reaches the Pi as a PIN (only '#' sends one)
         else:
             self._winch_abort()  # firmware: any other key press stops a reel-in
         if self._dev_link:
@@ -163,16 +168,27 @@ class MockHAL(HAL):
             self._winch_after(self.winch_payout_s, self._winch_released, False)
         self._report()
 
-    def _winch_stop_now(self) -> None:
-        """Firmware '*' stop: motor off at once, whatever it was doing."""
+    def _winch_stop_now(self) -> bool:
+        """Firmware '*' stop: motor off at once, whatever it was doing.
+        Returns False if the winch was not moving."""
         with self._sim:
             if self._dev["winch"] not in (WINCH_CLOSING, WINCH_PAYING_OUT):
-                return
+                return False
             if self._winch_timer is not None:
                 self._winch_timer.cancel()
                 self._winch_timer = None
             log.info("[mock esp32] winch stopped: * pressed (line not released)")
             self._dev["winch"] = WINCH_IDLE
+        self._report()
+        return True
+
+    def _winch_star_release(self) -> None:
+        """Firmware '*' with the winch still: pay line out briefly (keeps a FAULT)."""
+        with self._sim:
+            fault = self._dev["winch"] == WINCH_FAULT
+            log.info("[mock esp32] winch releasing line: * pressed")
+            self._dev["winch"] = WINCH_PAYING_OUT
+            self._winch_after(self.winch_payout_s, self._winch_released, fault)
         self._report()
 
     def _fw_relock(self) -> None:

@@ -114,8 +114,15 @@ misses the closed door and the motor would otherwise keep pulling.
 **Physical stop (`*`):** pressing `*` on the keypad cuts the motor at once in
 any phase (warning beep, reel-in, seating or pay-out) and returns to `IDLE`.
 It does **not** pay the line back out, so after a stop during reel-in the line
-may still be tight: slacken it with `tools/bringup.py release --seconds 2`.
-With the winch idle, `*` still just clears a partly typed PIN.
+may still be tight: press `*` again to slacken it (below).
+
+**Release (`*` with the winch still):** when the winch isn't moving and no PIN
+is partly typed, `*` pays line out for **2 s** (`winch_star_release_ms`), the
+same loosening-only motion as `WINCH_RELEASE`. Press `*` again to stop it
+early; press it repeatedly for more slack. It never reels in, so it is allowed
+while the latch is energized, and it keeps a latched `FAULT`. Each press
+unwinds about 30 mm, so don't press it so often that the spool unwinds past
+its tie point. With a PIN partly typed, `*` only clears the PIN.
 
 **Aborts:** any other key press, an UNLOCK, `WINCH_STOP`, loss of the Pi link,
 or the 10 s run limit stops reel-in. The ESP32 brakes, then pays out exactly as
@@ -167,7 +174,7 @@ fault) for laptop runs.
    door is still open. Pay-out always equals the
    reeled time, after a close or an abort.
 4. **Abort on people.** `*` stops the motor immediately in any phase, with no
-   pay-back. Any other keypad key press stops reel-in. So do UNLOCK, the
+   pay-back. With the winch still and nothing typed, `*` only ever pays out. Any other keypad key press stops reel-in. So do UNLOCK, the
    link watchdog (no message from the Pi for 1.5 s) and `WINCH_STOP`. Every
    abort releases the line rather than leaving it tight.
 5. **Never reel in while the latch is energized.** `CLOSE_DOOR` is rejected

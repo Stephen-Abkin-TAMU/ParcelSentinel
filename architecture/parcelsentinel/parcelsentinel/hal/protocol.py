@@ -48,7 +48,10 @@ Pi -> ESP32
                           10 s; a reel-in that hits it pays back what it
                           reeled and reports FAULT if the door is still open.
                           Keypad '*' stops the motor at once in any phase,
-                          with no pay-back (winch reports IDLE).
+                          with no pay-back (winch reports IDLE). With the
+                          winch still and no PIN typed, '*' pays line out
+                          for 2 s (like WINCH_RELEASE) instead. A lone '*'
+                          is never sent to the Pi.
               WINCH_STOP  abort: releases the line if reeling, clears FAULT.
               WINCH_RELEASE  args: duration_s. Pay line out only (never reels
                           in), capped at 10 s; allowed while unlocked or

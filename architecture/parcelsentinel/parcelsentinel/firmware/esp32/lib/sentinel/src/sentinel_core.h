@@ -25,6 +25,9 @@
 //     still open. A pay-out, release or jog that hits it just stops.
 //   * Keypad '*' is the physical stop: in any winch phase it cuts the motor
 //     at once (coast) with no automatic pay-back, then IDLE.
+//   * Keypad '*' with the winch still and no PIN typed releases line for
+//     winch_star_release_ms (pay-out only, like WINCH_RELEASE); '*' again
+//     stops it. With a PIN partly typed, '*' only clears the PIN.
 //   * Any other key press, UNLOCK, WINCH_STOP or link loss aborts reel-in:
 //     brake, then pay out exactly the reeled time so the line is slack again.
 //   * CLOSE_DOOR is REJECTED without an established link, while the latch is
@@ -65,6 +68,7 @@ struct Config {
   uint32_t winch_brake_ms = 100;           // brake before reversing
   uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
   uint32_t winch_release_max_ms = 10000;   // cap on a WINCH_RELEASE pay-out
+  uint32_t winch_star_release_ms = 2000;   // '*' with the winch still and no PIN typed
   uint32_t winch_jog_max_ms = 5000;        // cap on a manual WINCH_JOG
 };
 
@@ -115,6 +119,7 @@ class Core {
   void winchAbort(const char* reason, bool fault, uint32_t now);
   void winchRunLimit(uint32_t now);
   void winchStopNow(const char* reason, uint32_t now);
+  void startRelease(uint32_t ms, const char* log_msg, uint32_t now);
   bool winchReeling() const;
   bool motorRunning() const;
   uint32_t capRun(uint32_t ms) const;

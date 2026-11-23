@@ -595,13 +595,77 @@ static void test_star_stops_winch_immediately() {
     core.tick(300);
     CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
   }
-  {  // with the winch idle, '*' still just clears a partial PIN
+  {  // with the winch idle and a PIN partly typed, '*' only clears the PIN
     FakeIo io;
     Core core(io, winchCfg());
     core.begin(0);
     run(core, false, 0, 100);
     for (char k : std::string("12*3456#")) core.onKey(k, 100);
     CHECK(io.last("pin_entered").find("\"pin\":\"3456\"") != std::string::npos);
+    std::vector<WinchDrive> want = {WinchDrive::COAST};
+    CHECK(io.drives == want);              // the motor never moved
+  }
+}
+
+static void test_star_releases_when_still() {
+  {  // '*' with nothing typed: pay out winch_star_release_ms, then IDLE
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_star_release_ms = 500;
+    Core core(io, cfg);
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onKey('*', 100);
+    core.tick(100);
+    CHECK(io.winch == WinchDrive::PAY_OUT && stateHas(io, "PAYING_OUT"));
+    CHECK(io.count("* pressed") == 1);
+    run(core, false, 100, 590);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    run(core, false, 590, 620);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+    std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::PAY_OUT, WinchDrive::COAST};
+    CHECK(io.drives == want);              // never reels in
+  }
+  {  // '*' again stops the release early; then '*' releases again
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_star_release_ms = 2000;
+    Core core(io, cfg);
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onKey('*', 100);
+    run(core, false, 100, 300);
+    core.onKey('*', 300);
+    core.tick(300);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+    core.onKey('*', 400);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+  }
+  {  // works while unlocked (pay-out never pulls the door), keeps a FAULT latched
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 2300);            // timeout, release, FAULT
+    CHECK(stateHas(io, "FAULT"));
+    core.onLine(cmd("UNLOCK", ",\"duration_s\":5").c_str(), 2300);
+    core.onKey('*', 2310);
+    CHECK(io.latch && io.winch == WinchDrive::PAY_OUT);
+    run(core, true, 2310, 4400);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "FAULT"));
+  }
+  {  // the run limit still caps it
+    FakeIo io;
+    Config cfg = winchCfg();             // run limit 1000 ms
+    cfg.winch_star_release_ms = 5000;
+    Core core(io, cfg);
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onKey('*', 100);
+    run(core, false, 100, 1090);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    run(core, false, 1090, 1120);
+    CHECK(io.winch == WinchDrive::COAST);
   }
 }
 
@@ -675,6 +739,7 @@ int main() {
       {"winch_release", test_winch_release},
       {"winch_jog", test_winch_jog},
       {"star_stops_winch_immediately", test_star_stops_winch_immediately},
+      {"star_releases_when_still", test_star_releases_when_still},
       {"run_limit_every_direction", test_run_limit_every_direction},
   };
   for (auto& t : tests) {

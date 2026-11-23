@@ -283,3 +283,16 @@ def test_star_key_stops_winch_without_payback(auto_rig):
     run(hal, ctl, 0.1)
     assert hal.winch_state() == "IDLE"         # straight to IDLE, no PAYING_OUT
     assert hal.door_is_open()
+
+
+def test_star_key_releases_line_when_winch_still(auto_rig):
+    hal, ctl, clock = auto_rig
+    seen = run(hal, ctl, 0.05)
+    hal.simulate_pin("*")                      # winch idle, nothing typed
+    seen = run(hal, ctl, 0.1)
+    winch = [e.data["winch"] for e in seen if e.type is EventType.WINCH_STATE]
+    assert winch[:1] == ["PAYING_OUT"]
+    hal.simulate_pin("*")                      # again: stop the release
+    run(hal, ctl, 0.05)
+    assert hal.winch_state() == "IDLE"
+    assert ctl.store.recent_attempts() == []   # never treated as a PIN attempt

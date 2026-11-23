@@ -151,11 +151,8 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       ack(rid, "REJECTED", "winch busy");
     } else {
       double ms = dur * 1000.0;
-      payout_ms_ = capRun(ms >= cfg_.winch_release_max_ms ? cfg_.winch_release_max_ms : (uint32_t)ms);
-      reeled_ms_ = 0;
-      fault_after_payout_ = winch_fault_;
-      winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
-      sendLog("winch releasing line");
+      startRelease(ms >= cfg_.winch_release_max_ms ? cfg_.winch_release_max_ms : (uint32_t)ms,
+                   "winch releasing line", now);
       ack(rid, "OK", nullptr);
     }
   } else if (strcmp(cmd, "WINCH_JOG") == 0) {
@@ -272,12 +269,22 @@ void Core::onLoadCellFault(bool fault, uint32_t now) {
 
 void Core::onKey(char key, uint32_t now) {
   last_key_ = now;
-  // '*' is the physical winch stop: cut the motor now, in either direction.
-  if (key == '*' && winch_ != Winch::IDLE) {
-    winchStopNow("winch stopped: * pressed (line not released)", now);
-    clearPin();
-    beep(30, now);
-    return;
+  if (key == '*') {
+    if (winch_ != Winch::IDLE) {
+      // Physical winch stop: cut the motor now, in either direction.
+      winchStopNow("winch stopped: * pressed (line not released)", now);
+      clearPin();
+      beep(30, now);
+      return;
+    }
+    if (pin_len_ == 0) {
+      // Nothing typed and the winch still: '*' releases line (pay-out only,
+      // like WINCH_RELEASE). Press '*' again to stop it early.
+      startRelease(cfg_.winch_star_release_ms, "winch releasing line: * pressed", now);
+      beep(30, now);
+      return;
+    }
+    // Otherwise '*' clears the partly typed PIN (below), as before.
   }
   // Someone is at the box: never pull the door while they use the keypad.
   if (winchReeling()) winchAbort("winch aborted: key pressed", false, now);
@@ -407,6 +414,16 @@ void Core::winchRunLimit(uint32_t now) {
              (unsigned long)cfg_.winch_max_run_ms);
     winchStopNow(msg, now);
   }
+}
+
+// Pay line out (the loosening direction only) for `ms`, capped by the run
+// limit. Allowed while unlocked; keeps a latched FAULT (WINCH_STOP clears it).
+void Core::startRelease(uint32_t ms, const char* log_msg, uint32_t now) {
+  payout_ms_ = capRun(ms);
+  reeled_ms_ = 0;
+  fault_after_payout_ = winch_fault_;
+  winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
+  sendLog(log_msg);
 }
 
 // Motor off immediately, whatever the phase; no automatic pay-back.
