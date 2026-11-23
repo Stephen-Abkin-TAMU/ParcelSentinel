@@ -43,7 +43,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add", help="create a temporary PIN")
     p.add_argument("purpose", choices=PURPOSES,
-                   help="delivery: only opens an empty box; retrieval: opens any time")
+                   help="delivery or retrieval; both open the box whether or not it holds packages")
     p.add_argument("--ttl", type=duration, default=duration("24h"), help="lifetime (default 24h)")
     p.add_argument("--uses", type=int, default=1, help="successful uses allowed (default 1)")
     p.add_argument("--label", default="", help="note, e.g. carrier or tracking number")

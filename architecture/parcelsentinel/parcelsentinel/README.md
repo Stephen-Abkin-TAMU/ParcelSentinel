@@ -36,7 +36,7 @@ The keypad is on the ESP32, which only forwards a typed PIN (`1234#`); the Pi
 decides in `auth/credentials.py`:
 
 - Random 6-digit temporary PINs, stored hashed. Each has a lifetime and a number of uses (default 24 h, 1 use), and can be revoked.
-- `delivery` PINs (for couriers) only open an **empty** box. `retrieval` PINs (for residents) open it any time.
+- `delivery` PINs (for couriers) and `retrieval` PINs (for residents) both open the box whether or not it already holds packages, so several deliveries can arrive before a retrieval. Issue one delivery PIN per courier, or one with `--uses N`.
 - 5 wrong PINs within 5 minutes lock the keypad for 5 minutes. Every attempt is logged with its outcome, and the PIN itself is never logged.
 - An accepted PIN unlocks for 8 s (short beep). A rejection gives a long beep, and a lockout a longer one.
 
@@ -126,8 +126,8 @@ journalctl -u parcelsentinel -f
 ## Door winch
 
 A DRV8871-driven gear motor pulls the door closed (`DOOR_WINCH.md`). The
-controller sends `CLOSE_DOOR` 3 s after a package is placed with the door
-open, unless the door was closed by hand first. These hold alongside the
+controller sends `CLOSE_DOOR` 10 s after the door opens (a package placed or
+removed restarts the countdown), unless the door was closed by hand first. These hold alongside the
 latch invariants:
 
 1. Only the Pi's deterministic controller sends `CLOSE_DOOR`; the cloud, dashboard and VLM never command the winch.

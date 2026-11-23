@@ -5,8 +5,11 @@ The temporal state machine (delivery / retrieval / suspicious classification)
 will plug in here as well; it consumes the same events. Only this
 deterministic code ever asks the HAL to unlock or to close the door.
 
-Auto-close: when the load cells report a package placed while the door is
-open, the door is winched shut auto_close_s (3 s) later if it is still open.
+Auto-close: every time the door opens, the door is winched shut auto_close_s
+(10 s) later if it is still open. A package placed or removed while the door is
+open restarts the countdown. The trigger does not depend on the box being empty
+or on the weight, so each delivery runs the same cycle no matter how many
+packages are already inside.
 Closing the door by hand cancels it. If the latch is still energized when the
 delay ends, the close waits for the relock (the ESP32 refuses to reel in while
 the latch is energized). The ESP32 owns the motion and its safety limits.
@@ -27,7 +30,7 @@ ACCEPT_BEEP_S = 0.1
 REJECT_BEEP_S = 0.6
 LOCKOUT_BEEP_S = 1.5
 ALARM_BEEP_S = 2.0
-AUTO_CLOSE_S = 3.0
+AUTO_CLOSE_S = 10.0
 
 
 class Controller:
@@ -42,6 +45,7 @@ class Controller:
         self.auto_close_s = auto_close_s
         self._clock = clock
         self._close_due: Optional[float] = None
+        self._close_reason = ""
 
     def _record(self, kind, data=None, **kwargs):
         if self.journal is not None:
@@ -62,8 +66,12 @@ class Controller:
             self.hal.beep(ALARM_BEEP_S)
         elif ev.type is EventType.LINK_LOST:
             log.warning("ESP32 link lost: no sensor data; ESP32 holds the latch locked")
+        elif ev.type is EventType.DOOR_OPENED:
+            self._arm_auto_close("opened")
         elif ev.type is EventType.PACKAGE_PLACED:
-            self._arm_auto_close()
+            self._arm_auto_close("placed")
+        elif ev.type is EventType.PACKAGE_REMOVED:
+            self._arm_auto_close("removed")
         elif ev.type is EventType.DOOR_CLOSED:
             if self._close_due is not None:
                 log.info("door closed; automatic close cancelled")
@@ -84,21 +92,21 @@ class Controller:
             return  # the ESP32 relocks within max_unlock_s; close after that
         self._close_due = None
         if self.hal.close_door():
-            log.info("closing the door automatically (%.0fs after the package was placed)",
-                     self.auto_close_s)
+            log.info("closing the door automatically (%.0fs after the %s)",
+                     self.auto_close_s, self._close_reason)
         else:
             log.error("automatic door close was not started; the door is still open")
 
-    def _arm_auto_close(self) -> None:
+    def _arm_auto_close(self, reason: str) -> None:
         if self.auto_close_s is None or not self.hal.door_is_open():
             return
-        self._close_due = self._clock() + self.auto_close_s
-        log.info("package placed with the door open; closing the door in %.0fs",
-                 self.auto_close_s)
+        self._close_due = self._clock() + self.auto_close_s  # a later change restarts it
+        self._close_reason = "door opened" if reason == "opened" else f"package was {reason}"
+        log.info("%s; closing the door in %.0fs", self._close_reason, self.auto_close_s)
 
     def _on_pin(self, pin: str) -> None:
         t0 = time.monotonic()
-        decision = self.store.verify(pin, package_present=self.hal.package_present())
+        decision = self.store.verify(pin)
         cred = decision.credential
         who = f"credential #{cred.id} ({cred.purpose})" if cred else "no matching credential"
         if not decision.accepted:

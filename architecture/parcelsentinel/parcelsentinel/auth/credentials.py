@@ -3,8 +3,9 @@
 The ESP32 only forwards typed PINs; this module decides whether a PIN opens
 the box. Rules:
   * PINs are 4-8 digits, generated randomly (6 digits by default).
-  * Each PIN has a purpose: "delivery" (only accepted while the box is empty)
-    or "retrieval" (accepted any time). It expires after ttl_s and after
+  * Each PIN has a purpose, "delivery" or "retrieval". Both are accepted
+    whether or not a package is already in the box, so several deliveries
+    can stack up before a retrieval. A PIN expires after ttl_s and after
     max_uses successful uses, and can be revoked.
   * PINs are stored as PBKDF2-HMAC-SHA256 hashes under one per-database salt,
     so a check costs a single hash plus an index lookup. A 6-digit PIN can't
@@ -79,7 +80,7 @@ class Credential:
 @dataclass(frozen=True)
 class Decision:
     accepted: bool
-    # ok | bad_format | unknown | expired | used_up | revoked | wrong_state | locked_out
+    # ok | bad_format | unknown | expired | used_up | revoked | locked_out
     reason: str
     credential: Optional[Credential] = None
     locked_until: Optional[float] = None
@@ -204,8 +205,8 @@ class CredentialStore:
                          "VALUES (?, ?, ?, ?)", (now, int(decision.accepted), decision.reason, cid))
         return decision
 
-    def verify(self, pin: str, *, package_present: bool) -> Decision:
-        """Check a typed PIN against the box state; a success consumes one use."""
+    def verify(self, pin: str) -> Decision:
+        """Check a typed PIN; a success consumes one use."""
         with self._mutex:
             now = self._clock()
             until = self._locked_out_until(now)
@@ -229,13 +230,10 @@ class CredentialStore:
                 d = self._log(now, Decision(False, reason, rows[0] if rows else None))
             else:
                 cred = active[0]
-                if cred.purpose == "delivery" and package_present:
-                    d = self._log(now, Decision(False, "wrong_state", cred))
-                else:
-                    self._db.execute("UPDATE credentials SET uses = uses + 1 WHERE id = ?", (cred.id,))
-                    cred = self._row(self._db.execute(
-                        "SELECT * FROM credentials WHERE id = ?", (cred.id,)).fetchone())
-                    return self._log(now, Decision(True, "ok", cred))
+                self._db.execute("UPDATE credentials SET uses = uses + 1 WHERE id = ?", (cred.id,))
+                cred = self._row(self._db.execute(
+                    "SELECT * FROM credentials WHERE id = ?", (cred.id,)).fetchone())
+                return self._log(now, Decision(True, "ok", cred))
             # A failure may have just started a lockout; report it to the caller.
             until = self._locked_out_until(now)
             return Decision(False, d.reason, d.credential, until) if until else d

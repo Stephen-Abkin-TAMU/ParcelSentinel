@@ -48,17 +48,20 @@ def test_wrong_pin_stays_locked_and_beeps(rig):
     assert not hal.latch_is_unlocked() and hal.beep_count == 1
 
 
-def test_delivery_pin_refused_when_package_present(rig):
+def test_delivery_pins_unlock_an_occupied_box(rig):
     hal, store, ctl = rig
-    pin, _ = store.create("delivery")
-    hal.simulate_package(True, 900)
-    hal.simulate_pin(pin)
-    pump(hal, ctl)
-    assert not hal.latch_is_unlocked()
-    hal.simulate_package(False)
-    hal.simulate_pin(pin)
+    first, _ = store.create("delivery")
+    second, _ = store.create("delivery")
+    hal.simulate_package(True, 900)            # an earlier delivery is still inside
+    hal.simulate_pin(first)
     pump(hal, ctl)
     assert hal.latch_is_unlocked()
+    pump(hal, ctl, 0.4)
+    assert not hal.latch_is_unlocked()
+    hal.simulate_pin(second)
+    pump(hal, ctl)
+    assert hal.latch_is_unlocked()
+    assert [a["reason"] for a in store.recent_attempts()] == ["ok", "ok"]
 
 
 def test_lockout_blocks_correct_pin(rig):
@@ -117,7 +120,7 @@ def auto_rig():
     hal = MockHAL()
     store = CredentialStore(":memory:", iterations=1000)
     clock = FakeClock()
-    ctl = Controller(hal, store, unlock_s=0.3, auto_close_s=15.0, clock=clock)
+    ctl = Controller(hal, store, unlock_s=0.3, auto_close_s=10.0, clock=clock)
     yield hal, ctl, clock
     hal.close()
     store.close()
@@ -136,14 +139,14 @@ def run(hal, ctl, seconds=0.1):
     return seen
 
 
-def test_door_closes_15s_after_package_placed(auto_rig):
+def test_door_closes_10s_after_package_placed(auto_rig):
     hal, ctl, clock = auto_rig
     hal.unlock(5, reason="TEST")
     hal.simulate_door(True)
     hal.simulate_package(True, 1500)
     hal.lock()
     run(hal, ctl)
-    clock.t += 14.9
+    clock.t += 9.9
     run(hal, ctl)
     assert hal.close_door_count == 0 and hal.door_is_open()
     clock.t += 0.2
@@ -153,6 +156,43 @@ def test_door_closes_15s_after_package_placed(auto_rig):
     winch = [e.data["winch"] for e in seen if e.type is EventType.WINCH_STATE]
     assert winch == ["CLOSING", "PAYING_OUT", "IDLE"]
     assert not hal.latch_is_unlocked()         # the winch never touches the latch
+
+
+def test_door_closes_after_package_removed(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.simulate_package(True, 1500)           # delivered earlier, door closed
+    run(hal, ctl)
+    hal.unlock(5, reason="TEST")
+    hal.simulate_door(True)
+    hal.lock()
+    run(hal, ctl)
+    clock.t += 6
+    hal.simulate_package(False)                # removal restarts the countdown
+    run(hal, ctl)
+    clock.t += 9.9
+    run(hal, ctl)
+    assert hal.close_door_count == 0
+    clock.t += 0.2
+    run(hal, ctl, 0.6)
+    assert hal.close_door_count == 1 and not hal.door_is_open()
+
+
+def test_repeated_deliveries_each_close_the_door(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.simulate_package(True, 1500)           # first package already inside
+    run(hal, ctl)
+    for n in range(1, 4):                      # three more couriers, flag stays "present"
+        hal.unlock(5, reason="TEST")
+        hal.simulate_door(True)
+        hal.lock()
+        run(hal, ctl)
+        clock.t += 9.9
+        run(hal, ctl)
+        assert hal.close_door_count == n - 1
+        clock.t += 0.2
+        run(hal, ctl, 0.6)
+        assert hal.close_door_count == n and not hal.door_is_open()
+    assert hal.package_present()
 
 
 def test_closing_by_hand_cancels_auto_close(auto_rig):
@@ -183,7 +223,7 @@ def test_auto_close_waits_for_latch_relock(auto_rig):
     hal.simulate_door(True)
     hal.simulate_package(True, 1500)
     run(hal, ctl)
-    clock.t += 16
+    clock.t += 11
     run(hal, ctl)
     assert hal.close_door_count == 0           # latch still energized
     hal.lock()
@@ -207,7 +247,7 @@ def test_blocked_door_reports_winch_fault(auto_rig, caplog):
     hal.simulate_door(True)
     hal.simulate_package(True, 1500)
     run(hal, ctl)
-    clock.t += 15.1
+    clock.t += 10.1
     run(hal, ctl, 0.6)
     assert hal.winch_state() == "FAULT" and hal.door_is_open()
     assert "door winch fault" in caplog.text
@@ -223,7 +263,7 @@ def test_keypad_press_aborts_winch(auto_rig):
     hal.simulate_door(True)
     hal.simulate_package(True, 1500)
     run(hal, ctl)
-    clock.t += 15.1
+    clock.t += 10.1
     run(hal, ctl, 0.1)
     assert hal.winch_state() == "CLOSING"
     hal.simulate_pin("1")                      # someone at the keypad
