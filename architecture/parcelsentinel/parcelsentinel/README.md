@@ -132,5 +132,5 @@ latch invariants:
 
 1. Only the Pi's deterministic controller sends `CLOSE_DOOR`; the cloud, dashboard and VLM never command the winch.
 2. The winch never unlocks the latch to help the door close, and never reels in while the latch is energized.
-3. Reel-in is bounded by an ESP32 timeout and aborts on a key press, UNLOCK, `WINCH_STOP`, or link loss; every abort releases the line.
+3. Every motor run stops after 10 s in either direction. Reel-in aborts on a key press, UNLOCK, `WINCH_STOP`, or link loss, and those aborts release the line. Keypad `*` stops the motor at once in any phase, without releasing the line.
 4. After closing, the ESP32 pays out slack so the door always opens by hand.

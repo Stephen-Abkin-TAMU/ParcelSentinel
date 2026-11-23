@@ -151,7 +151,7 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       ack(rid, "REJECTED", "winch busy");
     } else {
       double ms = dur * 1000.0;
-      payout_ms_ = ms >= cfg_.winch_release_max_ms ? cfg_.winch_release_max_ms : (uint32_t)ms;
+      payout_ms_ = capRun(ms >= cfg_.winch_release_max_ms ? cfg_.winch_release_max_ms : (uint32_t)ms);
       reeled_ms_ = 0;
       fault_after_payout_ = winch_fault_;
       winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
@@ -172,7 +172,7 @@ void Core::handleCommand(const FlatJson& msg, uint32_t now) {
       ack(rid, "REJECTED", "latch energized");
     } else {
       double ms = dur * 1000.0;
-      payout_ms_ = ms >= cfg_.winch_jog_max_ms ? cfg_.winch_jog_max_ms : (uint32_t)ms;
+      payout_ms_ = capRun(ms >= cfg_.winch_jog_max_ms ? cfg_.winch_jog_max_ms : (uint32_t)ms);
       fault_after_payout_ = winch_fault_;
       winchPhase(Winch::JOG, in ? WinchDrive::REEL_IN : WinchDrive::PAY_OUT, now);
       sendLog(in ? "winch jog: reeling in" : "winch jog: paying out");
@@ -272,6 +272,13 @@ void Core::onLoadCellFault(bool fault, uint32_t now) {
 
 void Core::onKey(char key, uint32_t now) {
   last_key_ = now;
+  // '*' is the physical winch stop: cut the motor now, in either direction.
+  if (key == '*' && winch_ != Winch::IDLE) {
+    winchStopNow("winch stopped: * pressed (line not released)", now);
+    clearPin();
+    beep(30, now);
+    return;
+  }
   // Someone is at the box: never pull the door while they use the keypad.
   if (winchReeling()) winchAbort("winch aborted: key pressed", false, now);
   if (key >= '0' && key <= '9') {
@@ -372,9 +379,42 @@ void Core::winchPhase(Winch phase, WinchDrive drive, uint32_t now) {
   winch_since_ = now;
   if (drive != drive_) {
     drive_ = drive;
+    motor_since_ = now;  // the run limit counts from each start or reversal
     io_.setWinch(drive);
   }
   dirty_ = true;
+}
+
+uint32_t Core::capRun(uint32_t ms) const {
+  return ms < cfg_.winch_max_run_ms ? ms : cfg_.winch_max_run_ms;
+}
+
+bool Core::motorRunning() const {
+  return drive_ == WinchDrive::REEL_IN || drive_ == WinchDrive::PAY_OUT;
+}
+
+// The motor has driven one way for winch_max_run_ms: stop it.
+void Core::winchRunLimit(uint32_t now) {
+  char msg[80];
+  if (winchReeling()) {
+    // Reel-in: release what was wound (at most the limit), then FAULT if the
+    // door never closed. A jog just stops.
+    snprintf(msg, sizeof(msg), "winch timeout: %lu ms run limit%s",
+             (unsigned long)cfg_.winch_max_run_ms, door_open_ ? "; door not closed" : "");
+    winchAbort(msg, door_open_, now);
+  } else {
+    snprintf(msg, sizeof(msg), "winch stopped: %lu ms run limit while paying out",
+             (unsigned long)cfg_.winch_max_run_ms);
+    winchStopNow(msg, now);
+  }
+}
+
+// Motor off immediately, whatever the phase; no automatic pay-back.
+void Core::winchStopNow(const char* reason, uint32_t now) {
+  winch_fault_ = winch_fault_ || fault_after_payout_;  // keep a pending fault
+  fault_after_payout_ = false;
+  winchPhase(Winch::IDLE, WinchDrive::COAST, now);
+  sendLog(reason);
 }
 
 void Core::startClose(uint32_t now) {
@@ -398,7 +438,7 @@ void Core::winchAbort(const char* reason, bool fault, uint32_t now) {
     case Winch::REEL:
     case Winch::SEAT:
       reeled_ms_ += now - winch_since_;
-      payout_ms_ = reeled_ms_;
+      payout_ms_ = capRun(reeled_ms_);
       fault_after_payout_ = fault;
       winchPhase(Winch::BRAKE, WinchDrive::BRAKE, now);
       break;
@@ -415,10 +455,11 @@ void Core::winchAbort(const char* reason, bool fault, uint32_t now) {
 }
 
 void Core::tickWinch(uint32_t now) {
+  if (winch_ == Winch::IDLE) return;
   uint32_t elapsed = now - winch_since_;
   switch (winch_) {
     case Winch::IDLE:
-      return;
+      return;  // unreachable
     case Winch::WARN:
       if (!door_open_) {
         winchPhase(Winch::IDLE, WinchDrive::COAST, now);
@@ -429,32 +470,30 @@ void Core::tickWinch(uint32_t now) {
         winchPhase(Winch::REEL, WinchDrive::REEL_IN, now);
         last_chirp_ = now;
       }
-      return;
+      break;
     case Winch::REEL:
       if (unlocked_) {
         winchAbort("winch aborted: latch energized", false, now);
       } else if (!door_open_) {
         reeled_ms_ += elapsed;
         winchPhase(Winch::SEAT, WinchDrive::REEL_IN, now);
-      } else if (elapsed >= cfg_.winch_close_timeout_ms) {
-        winchAbort("winch timeout; door not closed", true, now);
       } else if (now - last_chirp_ >= cfg_.winch_chirp_ms) {
         beep(100, now);
         last_chirp_ = now;
       }
-      return;
+      break;
     case Winch::SEAT:
       if (elapsed >= cfg_.winch_seat_ms) {
         reeled_ms_ += elapsed;
-        payout_ms_ = reeled_ms_;  // unwind what was wound: the line ends as slack as it started
+        payout_ms_ = capRun(reeled_ms_);  // unwind what was wound: the line ends as slack as it started
         fault_after_payout_ = false;
         winchPhase(Winch::BRAKE, WinchDrive::BRAKE, now);
         sendLog("winch: door closed; releasing line");
       }
-      return;
+      break;
     case Winch::BRAKE:
       if (elapsed >= cfg_.winch_brake_ms) winchPhase(Winch::PAYOUT, WinchDrive::PAY_OUT, now);
-      return;
+      break;
     case Winch::JOG:
       if (drive_ == WinchDrive::REEL_IN && unlocked_) {
         winchAbort("winch jog stopped: latch energized", false, now);
@@ -463,7 +502,7 @@ void Core::tickWinch(uint32_t now) {
         winchPhase(Winch::IDLE, WinchDrive::COAST, now);
         sendLog("winch jog done");
       }
-      return;
+      break;
     case Winch::PAYOUT:
       if (elapsed >= payout_ms_) {
         winch_fault_ = fault_after_payout_;
@@ -471,8 +510,12 @@ void Core::tickWinch(uint32_t now) {
         sendLog(winch_fault_ ? "winch fault; check the door, then send WINCH_STOP"
                              : "winch idle; line slack");
       }
-      return;
+      break;
   }
+  // Backstop after the phase logic, so a planned stop (pay-out done, seat
+  // done) wins a tie: no single motor run may exceed winch_max_run_ms.
+  if (winch_ != Winch::IDLE && motorRunning() && now - motor_since_ >= cfg_.winch_max_run_ms)
+    winchRunLimit(now);
 }
 
 void Core::sendState(uint32_t now) {

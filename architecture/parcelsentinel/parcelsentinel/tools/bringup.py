@@ -8,7 +8,7 @@ service first so it releases the serial port:
     .venv/bin/python tools/bringup.py inputs          # live sensor monitor
     .venv/bin/python tools/bringup.py latch --seconds 2
     .venv/bin/python tools/bringup.py loadcell --known-g 1000
-    .venv/bin/python tools/bringup.py winch --limit 15  # time one door close
+    .venv/bin/python tools/bringup.py winch            # time one door close (ESP32 stops at 10 s)
     .venv/bin/python tools/bringup.py release --seconds 5  # pay winch line out only
 Global flags go BEFORE the subcommand:
     python tools/bringup.py --mock inputs             # laptop demo, no hardware
@@ -220,6 +220,10 @@ def cmd_latch(args, cfg):
     return res
 
 
+# Config.winch_max_run_ms in firmware/esp32/lib/sentinel/src/sentinel_core.h
+FW_WINCH_RUN_LIMIT_S = 10.0
+
+
 def cmd_winch(args, cfg):
     """Run one door-winch close and time it. The ESP32 stops on its own when the
     reed reads closed; this stops it after --limit seconds of reeling (or on
@@ -258,13 +262,17 @@ def cmd_winch(args, cfg):
                 reeled = max(0.0, time.monotonic() - t0)
                 if not hal.door_is_open():
                     result = ("winch", PASS, f"door closed after {reeled:.1f}s of reeling")
+                elif (hal.winch_state() != protocol.WINCH_CLOSING
+                      and reeled >= FW_WINCH_RUN_LIMIT_S - 0.5):
+                    result = ("winch", WARN, f"door NOT closed: the ESP32 stopped at its "
+                              f"{FW_WINCH_RUN_LIMIT_S:.0f}s run limit ({reeled:.1f}s of reeling)")
                 elif hal.winch_state() != protocol.WINCH_CLOSING:
                     result = ("winch", FAIL, f"ESP32 stopped after {reeled:.1f}s "
                               f"(winch={hal.winch_state()}; see `-v` for its log)")
                 elif reeled >= limit:
                     hal.stop_winch()
                     result = ("winch", WARN, f"door NOT closed after {limit:.0f}s of reeling: "
-                              "stopped; raise --limit if it was still moving smoothly")
+                              "stopped")
         except KeyboardInterrupt:
             hal.stop_winch()
             result = ("winch", SKIP, f"stopped by Ctrl-C after {time.monotonic() - t0:.1f}s")
@@ -496,7 +504,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("loadcell", help="tare + calibrate the two load cells with a known weight")
     p.add_argument("--known-g", type=float, default=1000.0, help="calibration weight in grams")
     p = sub.add_parser("winch", help="run one door-winch close and time it (door open, line attached)")
-    p.add_argument("--limit", type=float, default=15.0, help="max seconds of reeling before stopping")
+    p.add_argument("--limit", type=float, default=FW_WINCH_RUN_LIMIT_S,
+                   help="max seconds of reeling before stopping (the ESP32 stops at "
+                        f"{FW_WINCH_RUN_LIMIT_S:.0f}s regardless)")
     p = sub.add_parser("release", help="pay winch line out (loosen only) for --seconds")
     p.add_argument("--seconds", type=float, default=5.0)
     p = sub.add_parser("jog", help="drive the winch one way for --seconds (max 5), no pay-back")

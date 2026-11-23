@@ -269,3 +269,17 @@ def test_keypad_press_aborts_winch(auto_rig):
     hal.simulate_pin("1")                      # someone at the keypad
     run(hal, ctl, 0.4)
     assert hal.winch_state() == "IDLE" and hal.door_is_open()
+
+
+def test_star_key_stops_winch_without_payback(auto_rig):
+    hal, ctl, clock = auto_rig
+    hal.winch_close_s = 1.0
+    hal.simulate_door(True)
+    run(hal, ctl)
+    clock.t += 10.1
+    run(hal, ctl, 0.1)
+    assert hal.winch_state() == "CLOSING"
+    hal.simulate_pin("*")                      # physical stop
+    run(hal, ctl, 0.1)
+    assert hal.winch_state() == "IDLE"         # straight to IDLE, no PAYING_OUT
+    assert hal.door_is_open()

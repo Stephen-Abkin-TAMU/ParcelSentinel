@@ -44,9 +44,14 @@ Pi -> ESP32
                           REJECTED without an established link, while the
                           latch is energized, with the door closed, while the
                           winch is busy, or while FAULT is latched.
+                          Every motor run, either direction, stops after
+                          10 s; a reel-in that hits it pays back what it
+                          reeled and reports FAULT if the door is still open.
+                          Keypad '*' stops the motor at once in any phase,
+                          with no pay-back (winch reports IDLE).
               WINCH_STOP  abort: releases the line if reeling, clears FAULT.
               WINCH_RELEASE  args: duration_s. Pay line out only (never reels
-                          in), capped at 30 s; allowed while unlocked or
+                          in), capped at 10 s; allowed while unlocked or
                           FAULT, REJECTED while the winch is busy.
               WINCH_JOG  args: direction ("IN"|"OUT"), duration_s. Bring-up
                          and recovery: one direction, capped at 5 s, no

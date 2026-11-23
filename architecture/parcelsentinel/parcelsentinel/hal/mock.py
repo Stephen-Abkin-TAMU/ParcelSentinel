@@ -67,7 +67,10 @@ class MockHAL(HAL):
         self._report(tamper=active)
 
     def simulate_pin(self, pin: str) -> None:
-        self._winch_abort()  # firmware: any key press stops a reel-in
+        if pin.startswith("*"):
+            self._winch_stop_now()  # firmware: '*' cuts the motor in any phase, no pay-back
+        else:
+            self._winch_abort()  # firmware: any other key press stops a reel-in
         if self._dev_link:
             self._emit(EventType.PIN_ENTERED, {"pin": pin})
 
@@ -160,6 +163,18 @@ class MockHAL(HAL):
             self._winch_after(self.winch_payout_s, self._winch_released, False)
         self._report()
 
+    def _winch_stop_now(self) -> None:
+        """Firmware '*' stop: motor off at once, whatever it was doing."""
+        with self._sim:
+            if self._dev["winch"] not in (WINCH_CLOSING, WINCH_PAYING_OUT):
+                return
+            if self._winch_timer is not None:
+                self._winch_timer.cancel()
+                self._winch_timer = None
+            log.info("[mock esp32] winch stopped: * pressed (line not released)")
+            self._dev["winch"] = WINCH_IDLE
+        self._report()
+
     def _fw_relock(self) -> None:
         with self._sim:
             if self._fw_timer is not None:
@@ -216,7 +231,7 @@ class MockHAL(HAL):
                             "lock_state": self._dev["lock_state"]}
                 fault = self._dev["winch"] == WINCH_FAULT
                 self._dev["winch"] = WINCH_PAYING_OUT
-                self._winch_after(min(float(args["duration_s"]), 30.0), self._winch_released, fault)
+                self._winch_after(min(float(args["duration_s"]), 10.0), self._winch_released, fault)
             elif cmd == "WINCH_JOG":
                 if self._dev["winch"] in (WINCH_CLOSING, WINCH_PAYING_OUT):
                     return {"type": "ack", "result": "REJECTED", "detail": "winch busy",

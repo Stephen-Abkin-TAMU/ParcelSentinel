@@ -19,8 +19,13 @@
 // (reel + seat time), so the line is as slack as before and the door opens by hand.
 //   * begin() coasts the motor; the DRV8871 pull-downs cover the reset window.
 //   * Reel-in never starts or continues while the latch is energized.
-//   * Reel-in is bounded by winch_close_timeout_ms (then FAULT).
-//   * A key press, UNLOCK, WINCH_STOP, link loss or timeout aborts reel-in:
+//   * Run limit: any single motor run, in either direction, stops after
+//     winch_max_run_ms (10 s). Reel-in that hits it is a timeout: brake, pay
+//     out the reeled time (itself under the limit), then FAULT if the door is
+//     still open. A pay-out, release or jog that hits it just stops.
+//   * Keypad '*' is the physical stop: in any winch phase it cuts the motor
+//     at once (coast) with no automatic pay-back, then IDLE.
+//   * Any other key press, UNLOCK, WINCH_STOP or link loss aborts reel-in:
 //     brake, then pay out exactly the reeled time so the line is slack again.
 //   * CLOSE_DOOR is REJECTED without an established link, while the latch is
 //     energized, with the door closed, while busy, or while FAULT is latched
@@ -55,11 +60,11 @@ struct Config {
   uint32_t max_beep_ms = 2000;
   // Door winch. After a close it pays out the reeled time (no fixed T_slack).
   uint32_t winch_warn_ms = 1000;           // warning beep before the motor moves
-  uint32_t winch_close_timeout_ms = 30000; // reel-in limit before FAULT
+  uint32_t winch_max_run_ms = 10000;       // cap on any one motor run, either direction
   uint32_t winch_seat_ms = 250;            // keep reeling after the reed closes
   uint32_t winch_brake_ms = 100;           // brake before reversing
   uint32_t winch_chirp_ms = 1000;          // chirp period while reeling in
-  uint32_t winch_release_max_ms = 30000;   // cap on a WINCH_RELEASE pay-out
+  uint32_t winch_release_max_ms = 10000;   // cap on a WINCH_RELEASE pay-out
   uint32_t winch_jog_max_ms = 5000;        // cap on a manual WINCH_JOG
 };
 
@@ -108,7 +113,11 @@ class Core {
 
   void startClose(uint32_t now);
   void winchAbort(const char* reason, bool fault, uint32_t now);
+  void winchRunLimit(uint32_t now);
+  void winchStopNow(const char* reason, uint32_t now);
   bool winchReeling() const;
+  bool motorRunning() const;
+  uint32_t capRun(uint32_t ms) const;
   void winchPhase(Winch phase, WinchDrive drive, uint32_t now);
   void tickWinch(uint32_t now);
 
@@ -159,6 +168,7 @@ class Core {
   Winch winch_ = Winch::IDLE;
   WinchDrive drive_ = WinchDrive::COAST;
   uint32_t winch_since_ = 0;   // start of the current phase
+  uint32_t motor_since_ = 0;   // when the motor last started driving in its current direction
   uint32_t reeled_ms_ = 0;     // motor time spent reeling in this cycle
   uint32_t payout_ms_ = 0;     // pay-out length for the current release
   bool fault_after_payout_ = false;

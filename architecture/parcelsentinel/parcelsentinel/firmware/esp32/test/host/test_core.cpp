@@ -311,7 +311,7 @@ using sentinel::WinchDrive;
 static Config winchCfg() {
   Config cfg;
   cfg.winch_warn_ms = 100;
-  cfg.winch_close_timeout_ms = 1000;
+  cfg.winch_max_run_ms = 1000;
   cfg.winch_seat_ms = 50;
   cfg.winch_brake_ms = 20;
   cfg.winch_chirp_ms = 200;
@@ -422,7 +422,7 @@ static void test_winch_aborts() {
   {  // the Pi goes silent
     FakeIo io;
     Config cfg = winchCfg();
-    cfg.winch_close_timeout_ms = 5000;     // so link loss, not the timeout, stops it
+    cfg.winch_max_run_ms = 5000;           // so link loss, not the run limit, stops it
     Core core(io, cfg);
     openDoor(core);
     core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
@@ -484,6 +484,7 @@ static void test_winch_release() {
   FakeIo io;
   Config cfg = winchCfg();
   cfg.winch_release_max_ms = 2000;
+  cfg.winch_max_run_ms = 5000;                   // above the release cap here
   Core core(io, cfg);
   core.begin(0);
   run(core, false, 0, 100);                      // door closed: release still allowed
@@ -551,6 +552,105 @@ static void test_winch_jog() {
   CHECK(!io.reel_while_latched);
 }
 
+static void test_star_stops_winch_immediately() {
+  {  // '*' while reeling in: motor off at once, no pay-back, IDLE
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 400);             // reeling since 200
+    CHECK(io.winch == WinchDrive::REEL_IN);
+    core.onKey('*', 400);
+    core.tick(400);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+    run(core, true, 400, 2000);
+    std::vector<WinchDrive> want = {WinchDrive::COAST, WinchDrive::REEL_IN, WinchDrive::COAST};
+    CHECK(io.drives == want);              // never reversed
+    CHECK(io.count("* pressed") == 1);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 2000);  // not a fault: closes are allowed again
+    CHECK(io.last("\"ack\"").find("\"result\":\"OK\"") != std::string::npos);
+  }
+  {  // '*' while paying out after a close
+    FakeIo io;
+    Core core(io, winchCfg());
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 500);
+    run(core, false, 500, 650);            // door closed, seated, braked, paying out
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    core.onKey('*', 650);
+    core.tick(650);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+    run(core, false, 650, 1500);
+    CHECK(io.winch == WinchDrive::COAST);
+  }
+  {  // '*' while a manual release pays out
+    FakeIo io;
+    Core core(io, winchCfg());
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":0.8").c_str(), 100);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    core.onKey('*', 300);
+    core.tick(300);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  }
+  {  // with the winch idle, '*' still just clears a partial PIN
+    FakeIo io;
+    Core core(io, winchCfg());
+    core.begin(0);
+    run(core, false, 0, 100);
+    for (char k : std::string("12*3456#")) core.onKey(k, 100);
+    CHECK(io.last("pin_entered").find("\"pin\":\"3456\"") != std::string::npos);
+  }
+}
+
+static void test_run_limit_every_direction() {
+  {  // reel-in that hits the limit after the reed closed (seating): release, no fault
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_seat_ms = 5000;              // seat would outlast the 1000 ms run limit
+    Core core(io, cfg);
+    openDoor(core);
+    core.onLine(cmd("CLOSE_DOOR").c_str(), 100);
+    run(core, true, 100, 500);             // reeling since 200
+    run(core, false, 500, 1190);           // closed at ~550, still seating
+    CHECK(io.winch == WinchDrive::REEL_IN);
+    run(core, false, 1190, 1250);          // 1000 ms after reel-in started
+    CHECK(io.winch == WinchDrive::BRAKE || io.winch == WinchDrive::PAY_OUT);
+    CHECK(io.count("run limit") == 1);
+    run(core, false, 1250, 2400);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));  // door closed: no fault
+  }
+  {  // a release longer than the run limit stops at the limit
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_release_max_ms = 30000;
+    Core core(io, cfg);
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onLine(cmd("WINCH_RELEASE", ",\"duration_s\":20").c_str(), 100);
+    run(core, false, 100, 1090);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    run(core, false, 1090, 1120);
+    CHECK(io.winch == WinchDrive::COAST && stateHas(io, "IDLE"));
+  }
+  {  // a pay-out that would run past the limit (set up directly) is cut off
+    FakeIo io;
+    Config cfg = winchCfg();
+    cfg.winch_max_run_ms = 300;
+    cfg.winch_jog_max_ms = 5000;
+    Core core(io, cfg);
+    core.begin(0);
+    run(core, false, 0, 100);
+    core.onLine(cmd("WINCH_JOG", ",\"direction\":\"OUT\",\"duration_s\":4").c_str(), 100);
+    run(core, false, 100, 390);
+    CHECK(io.winch == WinchDrive::PAY_OUT);
+    run(core, false, 390, 420);
+    CHECK(io.winch == WinchDrive::COAST);
+  }
+}
+
 int main() {
   struct { const char* name; void (*fn)(); } tests[] = {
       {"boot_locked", test_boot_locked},
@@ -574,6 +674,8 @@ int main() {
       {"winch_fault_cleared_by_closing_door", test_winch_fault_cleared_by_closing_door},
       {"winch_release", test_winch_release},
       {"winch_jog", test_winch_jog},
+      {"star_stops_winch_immediately", test_star_stops_winch_immediately},
+      {"run_limit_every_direction", test_run_limit_every_direction},
   };
   for (auto& t : tests) {
     int before = failures;

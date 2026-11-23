@@ -105,8 +105,20 @@ Paying out the reeled time returns the spool to where it started, so no
 encoder or separate slack calibration is needed. On the real box (2026-11-17)
 a full close took about 17–18 s of reeling at 10 RPM.
 
-**Aborts:** a key press, an UNLOCK, `WINCH_STOP`, loss of the Pi link, or the
-30 s reel-in timeout stops reel-in. The ESP32 brakes, then pays out exactly as
+**Run limit:** no single motor run, in either direction, lasts more than
+**10 s** (`winch_max_run_ms`). It counts from when the motor starts or reverses.
+A reel-in that reaches it is handled as a timeout (below). A pay-out, release
+or jog that reaches it just stops. This guards the line when the reed switch
+misses the closed door and the motor would otherwise keep pulling.
+
+**Physical stop (`*`):** pressing `*` on the keypad cuts the motor at once in
+any phase (warning beep, reel-in, seating or pay-out) and returns to `IDLE`.
+It does **not** pay the line back out, so after a stop during reel-in the line
+may still be tight: slacken it with `tools/bringup.py release --seconds 2`.
+With the winch idle, `*` still just clears a partly typed PIN.
+
+**Aborts:** any other key press, an UNLOCK, `WINCH_STOP`, loss of the Pi link,
+or the 10 s run limit stops reel-in. The ESP32 brakes, then pays out exactly as
 long as it reeled in, so the line is as slack as before and the door still
 opens by hand. A timeout then latches `FAULT`; the other aborts return to
 `IDLE`.
@@ -150,10 +162,12 @@ fault) for laptop runs.
 2. **Motor off at boot.** IN1/IN2 are held low by the DRV8871's internal
    pull-downs during reset; the firmware drives both LOW first thing in
    `setup()`, and `Core::begin()` coasts the motor.
-3. **Bounded motion.** Reel-in stops after 30 s if the reed switch has not
-   closed, releases the line, and reports `FAULT`. Pay-out always equals the
+3. **Bounded motion.** Every motor run stops after 10 s in either direction.
+   A reel-in that hits the limit releases the line, and reports `FAULT` if the
+   door is still open. Pay-out always equals the
    reeled time, after a close or an abort.
-4. **Abort on people.** Any keypad key press stops reel-in. So do UNLOCK, the
+4. **Abort on people.** `*` stops the motor immediately in any phase, with no
+   pay-back. Any other keypad key press stops reel-in. So do UNLOCK, the
    link watchdog (no message from the Pi for 1.5 s) and `WINCH_STOP`. Every
    abort releases the line rather than leaving it tight.
 5. **Never reel in while the latch is energized.** `CLOSE_DOOR` is rejected
@@ -171,7 +185,7 @@ fault) for laptop runs.
 3. With the line detached, check direction: IN1 HIGH must reel in.
 4. Attach the line and verify a close stops on the reed switch.
 5. Confirm the door opens freely by hand after the pay-out.
-6. Test each abort path: key press, unplugged USB (watchdog), blocked door
+6. Test each abort path: `*` during reel-in and during pay-out, another key press, unplugged USB (watchdog), blocked door
    (timeout).
 
 ## Open questions
