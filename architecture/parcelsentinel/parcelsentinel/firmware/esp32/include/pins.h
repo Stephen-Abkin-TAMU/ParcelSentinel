@@ -1,8 +1,4 @@
-// Pin map for the ELEGOO ESP-32 dev board (EL-SM-012: 30-pin, ESP-WROOM-32,
-// CP2102, USB-C). Single source of truth for the wiring; follows
-// "483 Wiring Diagram.pdf". The board silkscreen labels GPIO n as "Dn"
-// (GPIO18 = D18). Pins the diagram does not show are marked "not on
-// diagram"; keep the two in sync.
+// ELEGOO EL-SM-012 pin assignments. The board labels GPIO n as Dn.
 //
 // Avoided: strapping pins 0, 2, 5, 15, flash pins (6-11), and the UART0 pins
 // (1, 3) that carry the USB serial link to the Pi. Strapping pin 12 is used
@@ -27,7 +23,7 @@ constexpr int PIN_REED = 27;
 // on two 20 kg single-point cells (40 kg total), one per HX711.
 constexpr int PIN_HX711_A_DOUT = 18;  // cell A: D18
 constexpr int PIN_HX711_A_SCK = 19;   // D19
-constexpr int PIN_HX711_B_DOUT = 13;  // cell B: D13 (not on diagram)
+constexpr int PIN_HX711_B_DOUT = 13;
 constexpr int PIN_HX711_B_SCK = 12;   // D12, strapping pin: see above
 
 // I2C bus: 4x4 keypad through its PCF8574 I2C adapter (powered from 3V3).
@@ -35,7 +31,7 @@ constexpr int PIN_HX711_B_SCK = 12;   // D12, strapping pin: see above
 constexpr int PIN_I2C_SDA = 21;
 constexpr int PIN_I2C_SCL = 22;
 
-// Outputs (not on diagram)
+// Status outputs
 constexpr int PIN_LED = 25;     // status LED (via resistor)
 constexpr int PIN_BUZZER = 33;  // active buzzer module, HIGH = on
 

@@ -9,3 +9,9 @@ node_modules/
 __pycache__/
 .camera-pilot/
 device-events.db*
+
+# Local-only material kept off the public repo
+local-archive/
+*.pyc
+.pio/
+.pytest_cache/

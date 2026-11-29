@@ -115,7 +115,8 @@ class HwIo : public sentinel::Io {
 HwIo io;
 sentinel::Core core(io);
 
-// ---- serial line reader ----------------------------------------------------
+// serial line reader
+
 char line_buf[sentinel::Core::MAX_LINE_LEN];
 size_t line_len = 0;
 bool line_overflow = false;
@@ -139,7 +140,8 @@ void pollSerial(uint32_t now) {
   }
 }
 
-// ---- keypad (PCF8574 I2C adapter) ------------------------------------------
+// keypad (PCF8574 I2C adapter)
+
 // PCF8574 pins are quasi-bidirectional: writing 1 leaves a weak pull-up (an
 // input), writing 0 drives LOW. Rows are P0-P3, columns P4-P7.
 constexpr uint8_t KP_IDLE = 0xF0;  // all rows LOW, columns as inputs
@@ -270,7 +272,8 @@ void pollKeypad(uint32_t now) {
   }
 }
 
-// ---- load cells ------------------------------------------------------------
+// load cells
+
 long lc_raw[2] = {0, 0};
 bool lc_fresh[2] = {false, false};  // new sample since the last weight report
 bool lc_silent[2] = {false, false};

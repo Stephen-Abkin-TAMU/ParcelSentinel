@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Manage ParcelSentinel temporary PINs.
-
-On the Pi, run as the service user so the database stays owned by it:
-    sudo -u sentinel .venv/bin/python tools/pins.py add retrieval --ttl 2d
-    sudo -u sentinel .venv/bin/python tools/pins.py add delivery --ttl 12h --label "UPS 1Z..."
-    sudo -u sentinel .venv/bin/python tools/pins.py list
-    sudo -u sentinel .venv/bin/python tools/pins.py revoke 3
-    sudo -u sentinel .venv/bin/python tools/pins.py attempts
-The database defaults to /var/lib/parcelsentinel/parcelsentinel.db (or
-$PARCELSENTINEL_DB, or ./parcelsentinel.db off the Pi). The new PIN is printed
-once and is not stored in readable form.
-"""
+"""Create, list, and revoke temporary PINs and show recent attempts."""
 from __future__ import annotations
 
 import argparse

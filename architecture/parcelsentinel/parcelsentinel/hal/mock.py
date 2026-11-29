@@ -1,9 +1,5 @@
-"""In-memory backend for laptops, CI and demos. No hardware or pyserial needed.
-
-MockHAL emulates the ESP32 firmware in-process: it keeps the device state,
-answers commands with acks, enforces the firmware's own unlock clamp and
-auto-relock, and feeds state reports through the same HAL._apply_state path
-the serial backend uses."""
+"""Emulate ESP32 commands, sensors, and latch timing in memory. State reports
+use the same HAL event conversion as the serial backend."""
 from __future__ import annotations
 
 import logging
@@ -47,7 +43,8 @@ class MockHAL(HAL):
             state = dict(self._dev)
         self._apply_state(state)
 
-    # ---- simulation hooks (the mock's equivalent of physical inputs) ------
+    # simulation hooks (the mock's equivalent of physical inputs)
+
     def simulate_door(self, open_: bool) -> None:
         with self._sim:
             changed = open_ != self._dev["door_open"]
@@ -126,7 +123,8 @@ class MockHAL(HAL):
         t.start()
         return t
 
-    # ---- emulated ESP32 firmware -------------------------------------------
+    # emulated ESP32 firmware
+
     def _winch_after(self, delay_s: float, fn, *args) -> None:
         with self._sim:
             if self._winch_timer is not None:

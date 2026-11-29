@@ -32,7 +32,7 @@ void Core::begin(uint32_t now) {
   sendState(now);
 }
 
-// ---- Pi -> ESP32 -----------------------------------------------------------
+// Pi -> ESP32
 
 void Core::onLine(const char* line, uint32_t now) {
   if (strlen(line) >= MAX_LINE_LEN) {
@@ -209,7 +209,7 @@ void Core::ack(const char* request_id, const char* result, const char* detail) {
   io_.sendLine(line);
 }
 
-// ---- sensors ---------------------------------------------------------------
+// sensors
 
 void Core::onDoorRaw(bool open, uint32_t now) {
   if (open != door_raw_) {
@@ -284,7 +284,6 @@ void Core::onKey(char key, uint32_t now) {
       beep(30, now);
       return;
     }
-    // Otherwise '*' clears the partly typed PIN (below), as before.
   }
   // Someone is at the box: never pull the door while they use the keypad.
   if (winchReeling()) winchAbort("winch aborted: key pressed", false, now);
@@ -319,7 +318,7 @@ void Core::clearPin() {
   pin_len_ = 0;
 }
 
-// ---- outputs / periodic ----------------------------------------------------
+// outputs / periodic
 
 void Core::setLatch(bool unlocked, uint32_t now) {
   (void)now;
@@ -357,7 +356,7 @@ void Core::tick(uint32_t now) {
   if (dirty_ || now - last_state_ >= cfg_.state_period_ms) sendState(now);
 }
 
-// ---- door winch ------------------------------------------------------------
+// door winch
 
 const char* Core::winchState() const {
   switch (winch_) {

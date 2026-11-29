@@ -1,9 +1,5 @@
-"""Real backend: the ESP32 over USB serial (protocol in hal/protocol.py).
-
-Two daemon threads: a reader that parses ESP32 messages (state, pin_entered,
-ack) and a heartbeat that keeps the ESP32's link watchdog fed and declares
-LINK_LOST when the ESP32 goes quiet. If the USB device disappears, the reader
-keeps trying to reopen it; the ESP32 holds the latch locked meanwhile."""
+"""Read ESP32 serial messages and send commands and heartbeats. The reader
+reopens the serial port after a disconnect."""
 from __future__ import annotations
 
 import logging
@@ -65,7 +61,8 @@ class RealHAL(HAL):
             time.sleep(0.02)
         return False
 
-    # ---- transport ---------------------------------------------------------
+    # transport
+
     def _write(self, msg: dict) -> None:
         data = protocol.encode(msg)
         with self._write_mutex:

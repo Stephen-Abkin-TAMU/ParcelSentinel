@@ -1,24 +1,10 @@
 # Door winch (automatic close)
 
-**Status (November 16, 2026): implemented, not yet validated on the box.**
-The hardware is wired (`firmware/esp32/include/pins.h`,
-`Diagrams/5-wiring-diagram.svg`). The ESP32 firmware runs the winch cycle and
-the Pi controller triggers it. Host tests, simulator tests and the ESP32
-build pass. Bench values (current limit) still need calibrating on
-the real hardware; see the bring-up checklist.
-
-**Trigger (team decision):** every time the door opens, the Pi waits **10 s**
-and then closes the door if it is still open. A package placed or removed while
-the door is open restarts the 10 s countdown. The trigger doesn't depend on the
-box being empty or on the weight, so every delivery gets the same cycle however
-many packages are already inside. Closing the door by hand cancels it.
-
-## Purpose
-
-The box door is often left open after a delivery or pickup. A small winch
-inside the box pulls the door shut so the fail-secure latch can catch it. The
-winch only closes the door. People still open it by hand, so the line must
-be slack whenever the winch is idle.
+The winch pulls the door closed so the fail-secure latch can catch it.
+The Pi requests a close 10 s after the door opens. Placing or removing a
+package restarts the countdown, and closing the door by hand cancels it.
+The ESP32 controls motor timing and limits. See the
+[ESP32 pin map](firmware/esp32/README.md#pin-map) for the other connections.
 
 ## Parts
 
@@ -46,8 +32,7 @@ be slack whenever the winch is idle.
 
 - No external pull-downs or flyback diode are needed; the DRV8871 has both.
 - The board's header GND and terminal GND are the same copper. Motor current
-  returns straight to the adapter, and the ESP32 shares that ground through
-  the common ground (check 3 on the wiring diagram).
+  returns straight to the adapter. Connect the ESP32 ground to the same point.
 - **Power budget:** the solenoid and the motor share the 12 V adapter. Use an
   adapter rated 3 A or more. The firmware never reels in (the high-current,
   loaded direction) while the latch is energized; only the unloaded pay-out
@@ -101,9 +86,10 @@ is still required.
    open by hand.
 6. **Idle** (both LOW, coast). The latch holds the door; the line is slack.
 
-Paying out the reeled time returns the spool to where it started, so no
-encoder or separate slack calibration is needed. On the real box (2026-11-17)
-a full close took about 17–18 s of reeling at 10 RPM.
+Pay-out runs for the same duration as reel-in to return slack to the line.
+A full close on the box previously took 17–18 s with the 10 RPM motor.
+The current firmware limits reel-in to 10 s, so check that the installed
+motor and spool can complete a close within that limit.
 
 **Run limit:** no single motor run, in either direction, lasts more than
 **10 s** (`winch_max_run_ms`). It counts from when the motor starts or reverses.
@@ -132,7 +118,7 @@ opens by hand. A timeout then latches `FAULT`; the other aborts return to
 
 **Spool setup:** with the door fully open, leave a few turns on the spool so
 paying out the reeled time never unwinds past the tie point. The timings
-(`winch_warn_ms`, `winch_close_timeout_ms`, `winch_seat_ms`,
+(`winch_warn_ms`, `winch_max_run_ms`, `winch_seat_ms`,
 `winch_brake_ms`) live in `Config`
 (`firmware/esp32/lib/sentinel/src/sentinel_core.h`).
 
@@ -152,9 +138,8 @@ Documented in `hal/protocol.py`.
   `winch timeout; door not closed`, `winch aborted: key pressed`).
 - **Pi side:** `HAL.close_door()`, `HAL.stop_winch()`, `HAL.winch_state()`, and
   a `WINCH_STATE` event (data `{"winch": ...}`) on every change.
-  `controller/app.py` arms the 10 s timer on `DOOR_OPENED` and restarts it on
-  `PACKAGE_PLACED` or `PACKAGE_REMOVED` with the door open, cancels it on `DOOR_CLOSED`, waits for the latch to relock if it is
-  still energized, then calls `close_door()`. It logs an error on `FAULT`.
+  The controller waits for the latch to relock before calling `close_door()`
+  and logs an error on `FAULT`.
   Construct `Controller(..., auto_close_s=None)` to disable auto-close.
 
 The ESP32 owns the timing and the safety limits; the Pi only decides when to
@@ -175,8 +160,8 @@ fault) for laptop runs.
    reeled time, after a close or an abort.
 4. **Abort on people.** `*` stops the motor immediately in any phase, with no
    pay-back. With the winch still and nothing typed, `*` only ever pays out. Any other keypad key press stops reel-in. So do UNLOCK, the
-   link watchdog (no message from the Pi for 1.5 s) and `WINCH_STOP`. Every
-   abort releases the line rather than leaving it tight.
+   link watchdog (no message from the Pi for 1.5 s) and `WINCH_STOP`. Those
+   aborts brake and pay back the line.
 5. **Never reel in while the latch is energized.** `CLOSE_DOOR` is rejected
    while unlocked, and an UNLOCK stops reel-in first. Only the light,
    unloaded pay-out may overlap with an unlock.
@@ -190,16 +175,8 @@ fault) for laptop runs.
    fuse and current-limit choice.
 2. Read the board's ILIM resistor and replace it if the limit is too high.
 3. With the line detached, check direction: IN1 HIGH must reel in.
-4. Attach the line and verify a close stops on the reed switch.
+4. Attach the line and use `tools/bringup.py winch` with the door open and
+   the controller service stopped. Verify the reed switch stops the close.
 5. Confirm the door opens freely by hand after the pay-out.
 6. Test each abort path: `*` during reel-in and during pay-out, another key press, unplugged USB (watchdog), blocked door
    (timeout).
-
-## Open questions
-
-- Door orientation (side-hinged front door or top-hinged lid), which sets the
-  anchor and guide placement.
-- Measured stall current and the final ILIM resistor.
-- Whether `bringup.py` gets a `winch` subcommand for steps 3–6. Until then,
-  test with the controller running: open the door and wait
-  10 s.

@@ -1,6 +1,4 @@
-"""End-to-end: Pi-side RealHAL + Controller against the actual ESP32 firmware
-logic (firmware/esp32/lib/sentinel), compiled for the host as fw_sim.
-Skipped when no C++ compiler is available."""
+"""Exercise the Pi controller and serial HAL against the host-compiled ESP32 core."""
 import json
 import queue
 import shutil
@@ -39,13 +37,18 @@ class SimPort:
     def __init__(self, exe):
         self.proc = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.lines = queue.Queue()
-        self.outputs = {"latch": False, "buzzer": False}
+        self.outputs = {"latch": False, "buzzer": False, "winch": "COAST"}
+        self.winch_drives = []
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self):
         for raw in iter(self.proc.stdout.readline, b""):
             if b'"sim_out"' in raw:
-                self.outputs.update({k: v for k, v in json.loads(raw).items() if k != "type"})
+                outputs = json.loads(raw)
+                del outputs["type"]
+                if outputs["winch"] != self.outputs["winch"]:
+                    self.winch_drives.append(outputs["winch"])
+                self.outputs.update(outputs)
             else:
                 self.lines.put(raw)
 
@@ -162,7 +165,7 @@ def test_keypad_pin_unlocks_through_controller(rig):
     ctl = Controller(hal, store, unlock_s=1.0)
     store.create("retrieval", pin="482193")
     port.sim(keys="000000#")
-    ev = events_until(hal, EventType.PIN_ENTERED, ctl=ctl)[-1]
+    events_until(hal, EventType.PIN_ENTERED, ctl=ctl)
     time.sleep(0.2)
     assert not port.outputs["latch"]
     port.sim(keys="482193#")
@@ -171,8 +174,6 @@ def test_keypad_pin_unlocks_through_controller(rig):
     assert [a["reason"] for a in store.recent_attempts()] == ["ok", "unknown"]
     store.close()
 
-
-# ---- automatic door close against the real firmware logic ----------------------
 
 def run_until(hal, ctl, pred, timeout):
     deadline = time.monotonic() + timeout
@@ -184,7 +185,7 @@ def run_until(hal, ctl, pred, timeout):
             ctl.handle(ev)
         ctl.tick()
         if pred():
-            return seen
+            return
     raise AssertionError(f"timed out; saw {[e.type.value for e in seen]}")
 
 
@@ -206,21 +207,25 @@ def test_package_placed_winches_door_shut(auto_rig):
     run_until(hal, ctl, lambda: port.outputs["winch"] == "REEL_IN", 3.0)
     assert hal.winch_state() == "CLOSING" and port.outputs["latch"] is False
     port.sim(door_open=False)                     # the door reaches the reed
-    seen = run_until(hal, ctl, lambda: port.outputs["winch"] == "PAY_OUT", 1.5)
-    assert EventType.DOOR_CLOSED in [e.type for e in seen]
-    run_until(hal, ctl, lambda: hal.winch_state() == "PAYING_OUT", 1.0)
+    events_until(hal, EventType.DOOR_CLOSED, timeout=1.5, ctl=ctl)
+    run_until(hal, ctl, lambda: port.outputs["winch"] == "PAY_OUT"
+              and hal.winch_state() == "PAYING_OUT", 1.5)
 
 
 def test_key_press_aborts_reel_in(auto_rig):
     port, hal, ctl = auto_rig
+    port.sim(weight_g=1500)
+    events_until(hal, EventType.PACKAGE_PLACED, ctl=ctl)
     port.sim(door_open=True)
     run_until(hal, ctl, hal.door_is_open, 1.0)
-    port.sim(weight_g=1500)
     run_until(hal, ctl, lambda: port.outputs["winch"] == "REEL_IN", 3.0)
     port.sim(keys="5")
-    run_until(hal, ctl, lambda: port.outputs["winch"] == "PAY_OUT", 1.0)
+    # Pay-out lasts only as long as reel-in, so it can end between polls.
+    run_until(hal, ctl, lambda: "PAY_OUT" in port.winch_drives, 1.0)
     assert hal.door_is_open()
-    run_until(hal, ctl, lambda: hal.winch_state() == "IDLE", 2.0)   # paid back out
+    run_until(hal, ctl, lambda: port.outputs["winch"] == "COAST"
+              and hal.winch_state() == "IDLE", 2.0)
+    assert port.winch_drives == ["REEL_IN", "BRAKE", "PAY_OUT", "COAST"]
 
 
 def test_close_door_rejected_while_unlocked(rig):

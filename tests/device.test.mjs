@@ -96,3 +96,31 @@ test('cabinet readings remain separate from event history and stale retries cann
   await deviceStorage(post([]), disconnected);
   assert.equal((await (await deviceStorage(new Request(url), disconnected)).json()).load.stale, true);
 });
+test('cabinet presence follows device event time and survives activity feed rollover', async () => {
+  const storage = new Storage();
+  const read = async () => (await deviceStorage(new Request(url), storage)).json();
+  const occurred_at = new Date().toISOString();
+  const placed = { ...event, occurred_at, kind: 'package_placed' };
+  const removed = { ...placed, event_id: 'c'.repeat(32), sequence: 2, kind: 'package_removed' };
+  await deviceStorage(post([removed]), storage);
+  await deviceStorage(post([placed]), storage);
+  await deviceStorage(post(Array.from({ length: 50 }, (_, i) => ({
+    ...event, event_id: i.toString(16).padStart(32, '0'), sequence: i + 3, occurred_at
+  }))), storage);
+  const data = await read();
+  assert.equal(data.events.some(row => row.kind.startsWith('package_')), false);
+  assert.deepEqual(data.packageSignal, { kind: 'package_removed', occurred_at });
+  await deviceStorage(post([{ ...placed, event_id: 'd'.repeat(32), sequence: 53, kind: 'link_lost' }]), storage);
+  assert.equal((await read()).packageSignal.kind, 'link_lost');
+});
+test('device route rejects unknown subpaths with 404', async () => {
+  const storage = new Storage();
+  const env = { DEVICE_INGEST_KEY: 'd'.repeat(40), SESSION_SECRET: 's'.repeat(40), GOOGLE_CLIENT_ID: '123-test.apps.googleusercontent.com',
+    CAMERA_EVENTS: { idFromName: () => 'device', get: () => ({ fetch: request => deviceStorage(request, storage) }) } };
+  const origin = new URL(url).origin;
+  const cookie = (await issueSession({ email: ALLOWED_EMAIL, sub: 'test' }, env, origin)).split(';')[0];
+  const res = await deviceRoute(new Request(new URL('/api/device/unknown', origin), {
+    method: 'PUT', headers: { Cookie: cookie, Origin: origin }, body: JSON.stringify({ state: 'present' })
+  }), env);
+  assert.equal(res.status, 404);
+});

@@ -1,9 +1,15 @@
 import { session } from './auth.js';
+import { readLimited, sameSecret } from './http.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 const SNAPSHOT_AGE_MS = 75_000;
 const DOOR_WINDOWS_LIMIT = 32;
+const DEVICE_EVENTS_PATH = '/api/device/events';
+const PACKAGE_SIGNAL_KEY = 'device-package-signal';
+// Device telemetry lives in its own Durable Object instance on the camera binding.
+export const deviceObject = env => env.CAMERA_EVENTS.get(env.CAMERA_EVENTS.idFromName('device-events-v1'));
+const packageSignals = new Set(['package_placed', 'package_removed', 'link_lost', 'link_restored']);
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 const fields = {
   access_granted: ['purpose'], access_denied: ['reason'], unlock_result: ['confirmed', 'duration_s'],
@@ -58,45 +64,53 @@ function validateClosedWindow(value) {
   return { from, through };
 }
 
+function latestPackageSignal(events, latest) {
+  for (const event of events) {
+    if (!packageSignals.has(event.kind)) continue;
+    if (!latest) {
+      latest = event;
+      continue;
+    }
+    const order = Date.parse(event.occurred_at) - Date.parse(latest.occurred_at);
+    const tie = event.boot_id.localeCompare(latest.boot_id) || event.sequence - latest.sequence ||
+      event.event_id.localeCompare(latest.event_id);
+    if (order > 0 || (order === 0 && tie > 0)) latest = event;
+  }
+  return latest;
+}
+
 export async function deviceRoute(request, env) {
-  const path = new URL(request.url).pathname;
-  if (!path.startsWith('/api/device/')) return null;
-  if (path !== '/api/device/events') return json({ error: 'Not found' }, 404);
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith('/api/device/')) return null;
+  if (url.pathname !== DEVICE_EVENTS_PATH) return json({ error: 'Not found' }, 404);
   if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed' }, 405);
   if (request.method === 'POST') {
     if (typeof env.DEVICE_INGEST_KEY !== 'string' || env.DEVICE_INGEST_KEY.length < 32) return json({ error: 'Device uploads are not configured' }, 503);
     const supplied = request.headers.get('Authorization') || '';
-    const digest = s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-    const [a, b] = await Promise.all([digest(supplied), digest(`Bearer ${env.DEVICE_INGEST_KEY}`)]);
-    let diff = 0; new Uint8Array(a).forEach((v, i) => { diff |= v ^ new Uint8Array(b)[i]; });
-    if (diff) return json({ error: 'Device credential required' }, 401);
+    if (!await sameSecret(supplied, `Bearer ${env.DEVICE_INGEST_KEY}`)) return json({ error: 'Device credential required' }, 401);
   } else if (!await session(request, env)) return json({ error: 'Sign in required' }, 401);
   if (!env.CAMERA_EVENTS) return json({ error: 'Storage unavailable' }, 503);
-  // Separate object instance and keys; retains the existing hosting/binding.
-  return env.CAMERA_EVENTS.get(env.CAMERA_EVENTS.idFromName('device-events-v1')).fetch(request);
+  return deviceObject(env).fetch(request);
 }
 
 export async function deviceStorage(request, storage) {
   if (request.method === 'GET') {
-    const entries = await storage.list({ prefix: 'device-index:', limit: 50 });
-    const snapshot = await storage.get('device-load-snapshot');
-    return json({ events: [...entries.values()], lastUpload: await storage.get('device-last-upload') || null,
-      stored: await storage.get('device-count') || 0, capacity: 100000, load: snapshot
+    const [entries, snapshot, previousSignal, lastUpload, stored] = await Promise.all([
+      storage.list({ prefix: 'device-index:', limit: 50 }), storage.get('device-load-snapshot'),
+      storage.get(PACKAGE_SIGNAL_KEY),
+      storage.get('device-last-upload'), storage.get('device-count')
+    ]);
+    const events = [...entries.values()];
+    const signal = latestPackageSignal(events, previousSignal);
+    return json({ events, lastUpload: lastUpload || null, stored: stored || 0, capacity: 100000,
+      packageSignal: signal ? { kind: signal.kind, occurred_at: signal.occurred_at } : null,
+      load: snapshot
         ? { ...snapshot, stale: Date.now() - Date.parse(snapshot.measured_at) >= SNAPSHOT_AGE_MS }
         : null });
   }
   let events, snapshot, closedWindow;
   try {
-    const reader = request.body?.getReader();
-    if (!reader) throw new Error('Missing body');
-    let size = 0; const chunks = [];
-    while (true) {
-      const { value, done } = await reader.read(); if (done) break;
-      size += value.length;
-      if (size > 65536) { await reader.cancel(); throw new Error('Batch too large'); }
-      chunks.push(value);
-    }
-    const batch = JSON.parse(await new Blob(chunks).text());
+    const batch = JSON.parse(await (await readLimited(request, 65536)).text());
     if (!Array.isArray(batch?.events) || batch.events.length > 50 || Object.keys(batch).some(k => !['events', 'load', 'door_closed_window'].includes(k))) throw new Error('Invalid batch');
     events = batch.events.map(validateEvent);
     if (Object.hasOwn(batch, 'load')) snapshot = validateSnapshot(batch.load);
@@ -112,6 +126,13 @@ export async function deviceStorage(request, storage) {
       if (!previous) fresh.push(event);
     }
     if (count + fresh.length > 100000) return json({ error: 'Device archive full; uploads paused' }, 507);
+    if (fresh.length) {
+      const saved = await tx.get(PACKAGE_SIGNAL_KEY);
+      const previous = saved ||
+        latestPackageSignal((await tx.list({ prefix: 'device-index:', limit: 50 })).values());
+      const latest = latestPackageSignal(fresh, previous);
+      if (latest && latest !== saved) await tx.put(PACKAGE_SIGNAL_KEY, latest);
+    }
     for (const event of fresh) {
       count++;
       await tx.put(`device-id:${event.event_id}`, JSON.stringify(event));

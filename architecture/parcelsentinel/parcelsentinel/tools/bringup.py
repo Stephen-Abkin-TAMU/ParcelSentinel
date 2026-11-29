@@ -1,20 +1,6 @@
 #!/usr/bin/env python3
-"""ParcelSentinel hardware bring-up tool.
-
-Run from the repo root on the Pi with the ESP32 plugged in over USB. Stop the
-service first so it releases the serial port:
-    sudo systemctl stop parcelsentinel
-    .venv/bin/python tools/bringup.py all
-    .venv/bin/python tools/bringup.py inputs          # live sensor monitor
-    .venv/bin/python tools/bringup.py latch --seconds 2
-    .venv/bin/python tools/bringup.py loadcell --known-g 1000
-    .venv/bin/python tools/bringup.py winch            # time one door close (ESP32 stops at 10 s)
-    .venv/bin/python tools/bringup.py release --seconds 5  # pay winch line out only
-Global flags go BEFORE the subcommand:
-    python tools/bringup.py --mock inputs             # laptop demo, no hardware
-    python tools/bringup.py -y outputs                # skip confirmations
-Exit code is 1 if any check FAILs, so it can gate scripts.
-"""
+"""Check the Pi, ESP32 serial link, sensors, and actuators. Stop the controller
+service before opening the serial port."""
 from __future__ import annotations
 
 import argparse
@@ -76,7 +62,6 @@ def open_hal(args, cfg):
     return hal
 
 
-# --------------------------------------------------------------------------
 def cmd_info(args, cfg):
     res = []
     model = board_model()

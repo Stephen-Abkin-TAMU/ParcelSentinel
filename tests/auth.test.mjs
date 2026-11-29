@@ -48,6 +48,10 @@ test('sample walkthrough and assets require the same Google session; old live UR
   }
   assert.equal((await worker.fetch(new Request(origin),env)).status,200);
   assert.equal((await worker.fetch(new Request(origin+'/assets/parcel-shield.png'),env)).status,200);
-  assert.equal((await worker.fetch(new Request(origin+'/live/'),env)).headers.get('Location'),'/');
+  for (const path of ['/live', '/live/', '/live/index.html']) {
+    const response = await worker.fetch(new Request(origin + path), env);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('Location'), '/');
+  }
   assert.equal((await worker.fetch(new Request(origin+'/api/secret-check'),env)).status,401);
 });

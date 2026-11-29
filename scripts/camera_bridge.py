@@ -226,7 +226,7 @@ def poll_inbox(args, password, key, state):
                 continue
             try:
                 metadata, video = parse_camera_email(raw, args.email, args.timezone)
-                result = process(metadata, video, args, key)
+                process(metadata, video, args, key)
             except ValueError:
                 state.execute('INSERT OR IGNORE INTO processed VALUES (?,0)', (fingerprint,)); state.commit()
                 state.execute('INSERT OR IGNORE INTO messages VALUES (?,?)', (mailbox, uid_text)); state.commit()

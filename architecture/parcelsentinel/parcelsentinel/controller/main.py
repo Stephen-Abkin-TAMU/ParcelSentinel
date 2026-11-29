@@ -1,13 +1,5 @@
-"""ParcelSentinel controller daemon (entry point for the systemd service).
-
-Runs the event loop: the HAL turns ESP32 reports into Events, and
-controller.app.Controller handles them (PIN authentication, alarms; the
-temporal state machine plugs in there). The latch is always left locked on
-exit, and the ESP32 heartbeat is handled inside the HAL.
-
-PARCELSENTINEL_DEMO=1 (mock HAL only) uses an in-memory credential store with
-fixed demo PINs and plays a delivery + retrieval scenario that types them.
-"""
+"""Run the controller daemon and lock the latch on orderly shutdown.
+PARCELSENTINEL_DEMO=1 plays a delivery and retrieval with the mock HAL."""
 from __future__ import annotations
 
 import logging

@@ -14,8 +14,19 @@ let googleScript;
 let nextCursor = null;
 let totalStored = 0;
 let deviceLoading = false;
+let cabinetData = {};
 function message(text) { $('#message').textContent = text; }
-function loggedIn(value) { if (!value) { $('#device-events').replaceChildren(); $('#device-status').textContent = ''; renderCabinet(null); } document.body.classList.toggle('signed-in', value); $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value; if (!value) { revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null; $('#master-summary').textContent = ''; $('#master-sources').replaceChildren(); $('#delete-dialog').close(); deleteTarget = null; } }
+const plural = (count, word) => `${count} ${count === 1 ? word : word + 's'}`;
+function loggedIn(value) {
+  document.body.classList.toggle('signed-in', value);
+  $('#site-nav').hidden = !value; $('#login').hidden = value; $('#workspace').hidden = !value; $('#logout').hidden = !value;
+  if (value) return;
+  cabinetData = {}; renderCabinet();
+  revision++; $('#events').replaceChildren(); renderedEvents = ''; masterData = null;
+  $('#master-summary').textContent = ''; $('#master-sources').replaceChildren();
+  $('#master-assessment').hidden = true; $('#master-evidence').hidden = true;
+  $('#delete-dialog').close(); deleteTarget = null;
+}
 async function api(path, options) {
   const response = await fetch(`/api/live/${path}`, { cache: 'no-store', ...options });
   const body = response.status === 204 ? {} : await response.json();
@@ -23,7 +34,7 @@ async function api(path, options) {
   return body;
 }
 function setVideoPreview(video, framesUrl, rotation = 0) {
-  // Existing private contact sheets also cover clips imported before thumbnails.
+  // The poster is cut from the first tile of the private contact sheet.
   // Each bridge tile is 480 x 332: 300 image pixels and a 32px timestamp strip.
   const image = new Image();
   image.onload = () => {
@@ -81,6 +92,10 @@ function render(event) {
   return fragment;
 }
 
+const eventTypeLabels = {
+  delivery: 'Delivery', pickup: 'Pickup', suspicious: 'Suspicious',
+  cabinet_activity: 'Cabinet activity', passerby: 'Passerby', unclear: 'Unclear'
+};
 function renderReport(panel, event) {
   const get = selector => panel.querySelector(selector);
   get('.observations').replaceChildren();
@@ -93,6 +108,9 @@ function renderReport(panel, event) {
   const statuses = { queued: 'Clip saved. Waiting for its AI summary.', pending: 'The clip is saved. Its report is being prepared.', not_configured: 'The clip is saved. AI reporting was disabled when it arrived.', failed: event.reportError || 'The clip is saved, but its report could not be generated.' };
   const report = event.reportStatus === 'ready' ? event.report : null;
   get('.summary').textContent = report?.summary || statuses[event.reportStatus] || 'Report unavailable.';
+  const label = eventTypeLabels[report?.eventType];
+  get('.event-type').hidden = !label;
+  get('.event-type').textContent = label ? `Event: ${label}` : '';
   if (report) {
     for (const observation of report.observations) {
       const item = document.createElement('li');
@@ -103,12 +121,12 @@ function renderReport(panel, event) {
     const analysisInconclusive = report.format === 'inconclusive';
     get('.provenance').textContent = analysisInconclusive
       ? 'Visual analysis inconclusive · Camera person alert'
-      : `${report.provenance} · AI interpretation, not yet reviewed · Sample times: ${event.frameSeconds.join(', ')}s. AI input was sampled images.`;
+      : `${report.provenance}${report.reviewed ? '' : ' · AI interpretation, not yet reviewed'} · Sample times: ${event.frameSeconds.join(', ')}s.`;
     const alertEvidence = report.alertEvidence || report.doorEvidence;
     if (alertEvidence) get('.provenance').textContent += ` ${alertEvidence}`;
     download.hidden = false;
     download.onclick = () => {
-      const content = [`ParcelSentinel camera event`, `${event.camera} | ${event.timestamp}`, `Camera detector: ${event.detection}`, `Original clip: ${event.durationSeconds}s`, analysisInconclusive ? 'Visual analysis inconclusive' : `AI interpretation (${report.model}; not reviewed)`, ...(report.revisionSource ? [report.revisionSource] : []), report.summary, ...(alertEvidence ? [alertEvidence] : []), ...report.observations.map(o => `${o.atSeconds}s: ${o.description}`), 'Limitations:', ...report.uncertainties, `Sampled frames: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`].join('\n\n');
+      const content = [`ParcelSentinel camera event`, `${event.camera} | ${event.timestamp}`, `Camera detector: ${event.detection}`, `Original clip: ${event.durationSeconds}s`, analysisInconclusive ? 'Visual analysis inconclusive' : report.reviewed ? report.provenance : `AI interpretation (${report.model}; not reviewed)`, ...(report.revisionSource ? [report.revisionSource] : []), report.summary, ...(alertEvidence ? [alertEvidence] : []), ...report.observations.map(o => `${o.atSeconds}s: ${o.description}`), 'Limitations:', ...report.uncertainties, `Sampled frames: ${event.frameSeconds.join(', ')}s. No audio, sensor, or access evidence supplied.`].join('\n\n');
       downloadText(content, `camera-event-${event.id.slice(0, 12)}.txt`);
     };
   }
@@ -149,25 +167,60 @@ function downloadText(content, filename) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
   const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const masterOutcomes = {
+  clear: 'All clear',
+  suspicious: 'Suspicious activity flagged',
+  incomplete: 'Review pending',
+  limited: 'Limited visibility'
+};
+function masterCounts({ suspicious, unclear, limited }) {
+  const counts = [`${plural(suspicious, 'suspicious event')} flagged`];
+  if (limited) counts.push(`${plural(limited, 'clip')} with limited visibility`);
+  if (unclear) counts.push(`${plural(unclear, 'review')} pending`);
+  return counts.join(' · ');
+}
+const masterAssessmentLabels = { suspicious: 'Suspicious activity', limited: 'Limited view', unclear: 'Review pending' };
+function masterEventSummary(source) {
+  if (source.summary) return source.summary;
+  if (source.status === 'inconclusive') return 'Visual analysis inconclusive.';
+  if (['queued', 'pending'].includes(source.status)) return 'Report pending.';
+  return 'Report unavailable.';
+}
 function renderMaster(data) {
   masterData = data;
   const ready = data.sources.filter(s => s.summary).length;
-  $('#master-coverage').textContent = `${data.sources.length} ${data.sources.length === 1 ? 'clip' : 'clips'}${ready < data.sources.length ? ` · ${ready} reports ready` : ''}`;
-  const states = { empty: 'No videos to summarize. A master report becomes available when the library contains a completed event report.', stale: 'Generate an overview of the latest saved videos.', pending: 'Preparing your master report…', failed: data.error || 'The master report could not be generated.' };
+  const outcome = data.coverage?.outcome;
+  $('#master-assessment').hidden = !outcome || outcome === 'empty';
+  $('#master-assessment').dataset.outcome = outcome || '';
+  $('#master-outcome').textContent = masterOutcomes[outcome] || '';
+  $('#master-counts').textContent = data.coverage ? masterCounts(data.coverage) : '';
+  $('#master-coverage').textContent = `${plural(data.sources.length, 'clip')}${ready < data.sources.length ? ` · ${ready} reports ready` : ''}`;
+  const states = { empty: 'No videos to summarize. A master report becomes available when the library contains a completed event report.', stale: data.coverage ? 'Generate an overview of the latest saved videos.' : 'Event assessments are updating. The individual summaries are available below.', pending: 'Preparing your master report…', failed: data.error || 'The master report could not be generated.' };
   $('#master-summary').textContent = data.status === 'ready' ? data.summary : states[data.status];
   $('#master-sources').replaceChildren(...data.sources.map(source => {
     const item = document.createElement('li'); const link = document.createElement('a');
     link.href = `#event-${source.id}`;
-    link.textContent = `${new Date(source.timestamp).toLocaleString()} · ${source.camera}${source.summary ? '' : ' · report unavailable'}`;
-    item.append(link); return item;
+    const label = eventTypeLabels[source.eventType];
+    link.textContent = `${new Date(source.timestamp).toLocaleString()} · ${source.camera}${label ? ' · ' + label : ''}`;
+    if (source.assessment && source.assessment !== 'unflagged') {
+      const status = document.createElement('span');
+      status.className = 'master-event-status';
+      status.dataset.assessment = source.assessment;
+      status.textContent = masterAssessmentLabels[source.assessment];
+      item.append(link, status);
+    } else item.append(link);
+    const description = document.createElement('p');
+    description.textContent = masterEventSummary(source);
+    item.append(description);
+    return item;
   }));
   const button = $('#generate-master');
   button.hidden = data.status === 'ready';
   button.textContent = data.status === 'pending' ? 'Generating…' : 'Generate report';
-  button.disabled = masterBusy || !data.enabled || !ready || !data.remaining || ['ready', 'pending', 'failed'].includes(data.status);
-  $('#download-master').hidden = data.status !== 'ready';
+  button.disabled = masterBusy || !data.coverage || !data.enabled || !ready || !data.remaining || ['ready', 'pending', 'failed'].includes(data.status);
+  $('#download-master').hidden = data.status !== 'ready' || !data.coverage;
   $('#master-evidence').hidden = !data.sources.length;
-  $('#master-provenance').textContent = data.status === 'ready' ? `${data.provenance} · AI synthesis, not yet reviewed · Generated ${new Date(data.generatedAt).toLocaleString()}` : !data.enabled ? 'AI reporting is paused.' : !data.remaining ? 'Today’s master-report allowance is used. It resets at 00:00 UTC.' : '';
+  $('#master-provenance').textContent = data.status === 'ready' ? `${data.provenance}${data.reviewed ? '' : ' · AI synthesis, not yet reviewed'} · Generated ${new Date(data.generatedAt).toLocaleString()}` : !data.enabled ? 'AI reporting is paused.' : !data.remaining ? 'Today’s master-report allowance is used. It resets at 00:00 UTC.' : '';
 }
 $('#generate-master').addEventListener('click', async () => {
   const startedAtRevision = revision;
@@ -177,10 +230,15 @@ $('#generate-master').addEventListener('click', async () => {
   finally { masterBusy = false; if (masterData) renderMaster(masterData); }
 });
 $('#download-master').addEventListener('click', () => {
-  if (masterData?.status !== 'ready') return;
-  downloadText(['ParcelSentinel master report', 'Latest saved videos, oldest to newest', masterData.summary,
-    ...masterData.sources.map(s => `${s.timestamp} | ${s.camera} | ${s.summary ? 'Event report included' : 'Report unavailable'} | ${location.origin}/#event-${s.id}`),
-    `AI synthesis of existing sampled-frame reports (${masterData.model}); not reviewed. Full videos were not reanalyzed. No audio, sensor, lock, or access evidence supplied.`].join('\n\n'), 'camera-master-report.txt');
+  if (masterData?.status !== 'ready' || !masterData.coverage) return;
+  downloadText(['ParcelSentinel master report', masterOutcomes[masterData.coverage.outcome],
+    masterCounts(masterData.coverage), 'Overall summary', masterData.summary, 'Individual events, oldest to newest',
+    ...masterData.sources.map(source => {
+      const assessment = masterAssessmentLabels[source.assessment] ? ' · ' + masterAssessmentLabels[source.assessment] : '';
+      return `${source.timestamp} | ${source.camera}${assessment}\n${masterEventSummary(source)}\n${location.origin}/#event-${source.id}`;
+    }),
+    masterData.reviewed ? 'Reviewed summary of the listed clips.' :
+      `AI synthesis of existing sampled-frame reports (${masterData.model}). The status and counts cover only the listed clips.`].join('\n\n'), 'camera-master-report.txt');
 });
 $('#cancel-delete').addEventListener('click', () => { if (!deleting) $('#delete-dialog').close(); });
 $('#delete-dialog').addEventListener('cancel', event => { if (deleting) event.preventDefault(); });
@@ -227,12 +285,13 @@ async function refresh(quiet = false) {
     const storageFull = status.storageBlocked;
     const paused = storageFull || !status.ingestionEnabled;
     const storageMB = (status.storageBytes / 1e6).toFixed(1);
-    $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB used (${(status.storageRemainingBytes / 1e6).toFixed(1)} MB free) · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
+    const limitMB = (status.storageLimitBytes / 1e6).toFixed(0);
+    $('#budget').textContent = `${status.stored} videos stored · ${storageMB} / ${limitMB} MB used (${(status.storageRemainingBytes / 1e6).toFixed(1)} MB free) · ${status.aiUsed} / ${status.aiLimit} event reports used today (UTC) · ${status.queued} reports queued. AI allowance resets ${new Date(status.aiResetAt).toLocaleString()}. Clips remain until you delete them.`;
     $('.collection-strip').dataset.state = paused ? 'paused' : 'enabled';
     const notice = storageFull ? 'Storage full' : !status.ingestionEnabled ? 'Uploads paused' : status.aiRemaining === 0 && status.queued > 0 ? 'Reports queued' : '';
     $('#collection-state').textContent = notice;
     $('#collection-state').hidden = !notice;
-    $('#collection-description').textContent = `${totalStored} ${totalStored === 1 ? 'clip' : 'clips'} · ${storageMB} / ${(status.storageLimitBytes / 1e6).toFixed(0)} MB`;
+    $('#collection-description').textContent = `${plural(totalStored, 'clip')} · ${storageMB} / ${limitMB} MB`;
     $('#empty-library').hidden = events.length > 0;
     $('#empty-description').textContent = !status.ingestionEnabled ? 'Collection is paused. New clips will appear once collection is enabled and the camera bridge is running.' : 'New person-detection clips appear here while the camera bridge is running. Videos stay until you delete them.';
     if (!masterBusy) renderMaster(master);
@@ -281,13 +340,15 @@ function applyView() {
   const hash = location.hash;
   const view = hash === '#cabinet' ? 'cabinet' : hash === '#master' ? 'master' : hash === '#videos' || hash.startsWith('#event-') ? 'videos' : 'overview';
   const cabinet = view === 'cabinet';
-  const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],cabinet:['Cabinet','Package presence, platform load, and recent cabinet activity.'],master:['Master report','An overview of the latest five saved events.']};
-  $('#page-context').textContent = cabinet ? 'Front Door' : 'Front Door / Reolink';
-  $('#page-title').textContent = titles[view][0]; $('#page-subtitle').textContent = titles[view][1];
+  const titles = {overview:['Camera activity','Recent clips and their event summaries.'],videos:['Video library','Saved clips with a report for each event.'],master:['Master report','An overview of the latest five saved events.']};
+  if (!cabinet) {
+    $('#page-title').textContent = titles[view][0]; $('#page-subtitle').textContent = titles[view][1];
+  }
+  $('.page-heading').hidden = cabinet;
+  $('#message').hidden = cabinet;
   $('.collection-strip').hidden = cabinet;
   $('#camera-footer').hidden = cabinet;
   $('#cabinet-load').hidden = !cabinet;
-  $('#device-panel').hidden = view !== 'overview' && !cabinet;
   $('#stats').hidden = view !== 'overview'; $('#master-panel').hidden = view !== 'master'; $('#library').hidden = view === 'master' || cabinet;
   $('#library-title').textContent = view === 'overview' ? 'Recent events' : 'All events';
   $('.search-label').hidden = view !== 'videos' || !events.length;
@@ -349,7 +410,7 @@ async function openWorkspace() {
 })();
 
 async function refreshDevice() {
-  if ($('#workspace').hidden || $('#device-panel').hidden || deviceLoading) return;
+  if ($('#workspace').hidden || $('#cabinet-load').hidden || deviceLoading) return;
   deviceLoading = true;
   const started = revision;
   try {
@@ -358,52 +419,29 @@ async function refreshDevice() {
       if (started === revision) { loggedIn(false); void prepareSignIn(); }
       return;
     }
-    if (!response.ok) throw new Error('Hardware activity is unavailable. Updates will retry automatically.');
+    if (!response.ok) throw new Error();
     const data = await response.json();
     if (started !== revision || $('#workspace').hidden) return;
-    renderCabinet(data.load);
-    const age = data.lastUpload ? Date.now() - Date.parse(data.lastUpload) : Infinity;
-    $('#device-status').textContent = data.lastUpload
-      ? `${age > 120000 ? 'Uploads delayed' : 'Uploader recently connected'}  -  Last upload ${new Date(data.lastUpload).toLocaleString()}  -  ${data.stored} saved events${data.stored >= data.capacity ? '  -  Archive full' : ''}`
-      : 'No hardware uploads yet. Configure and run the Pi uploader.';
-    const labels = { access_granted: 'Access granted', access_denied: 'Access denied', unlock_result: 'Unlock result',
-      door_opened: 'Door opened', door_closed: 'Door closed', package_placed: 'Package detected', package_removed: 'Package removed',
-      latch_unlocked: 'Latch reported unlocked', latch_locked: 'Latch reported locked', tamper_detected: 'Door opened while locked',
-      tamper_cleared: 'Tamper condition cleared', link_lost: 'Controller link lost', link_restored: 'Controller link restored' };
-    $('#device-events').replaceChildren(...data.events.map(event => {
-      const row = document.createElement('li');
-      const title = document.createElement('strong');
-      title.textContent = labels[event.kind] || 'Hardware event';
-      const detail = document.createElement('span');
-      const info = Object.entries(event.data).map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join('  -  ');
-      detail.textContent = `${new Date(event.occurred_at).toLocaleString()}${info ? '  -  ' + info : ''}`;
-      row.append(title, detail); return row;
-    }));
-  } catch (error) {
+    cabinetData = data;
+    renderCabinet();
+  } catch {
     if (started === revision && !$('#workspace').hidden) {
-      $('#device-status').textContent = error.message;
-      renderCabinet(null, 'Load readings are temporarily unavailable.');
+      cabinetData = {};
+      renderCabinet();
     }
   } finally {
     deviceLoading = false;
   }
 }
 
-const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'unit', unit: 'gram' });
-function renderCabinet(load, unavailable = 'Waiting for a load sensor reading.') {
-  const fresh = Boolean(load && !load.stale);
-  const present = fresh && load.package_present;
-  const state = !fresh ? 'unknown' : present ? 'present' : 'empty';
-  const presenceText = { unknown: 'Package status unknown', present: 'Package present', empty: 'No package' }[state];
+function renderCabinet() {
+  const { load, packageSignal } = cabinetData;
+  const useLoad = load && !load.stale &&
+    (!packageSignal || Date.parse(load.measured_at) > Date.parse(packageSignal.occurred_at));
+  const present = useLoad ? load.package_present : packageSignal?.kind === 'package_placed';
+  const label = present ? 'Package there' : 'Package not there';
   const presence = $('#package-presence');
-  $('#cabinet-load').dataset.state = state;
-  if (presence.textContent !== presenceText) presence.textContent = presenceText;
 
-  $('#cabinet-status').textContent = !load ? unavailable : load.stale
-    ? `Reading is out of date · Last reading ${new Date(load.measured_at).toLocaleString()}`
-    : `Measured ${new Date(load.measured_at).toLocaleString()}`;
-  const packageWeight = present ? load.package_weight_g : null;
-  $('#package-weight-reading').hidden = packageWeight == null;
-  $('#package-weight').textContent = packageWeight == null ? '—' : grams.format(packageWeight);
-  $('#cabinet-total').textContent = fresh ? grams.format(load.total_load_g) : '—';
+  $('#cabinet-load').dataset.state = present ? 'present' : 'empty';
+  if (presence.textContent !== label) presence.textContent = label;
 }

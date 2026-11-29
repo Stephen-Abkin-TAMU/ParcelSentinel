@@ -1,19 +1,5 @@
-"""Event handling for the controller daemon.
-
-Today this covers PIN authentication, alarms and the automatic door close.
-The temporal state machine (delivery / retrieval / suspicious classification)
-will plug in here as well; it consumes the same events. Only this
-deterministic code ever asks the HAL to unlock or to close the door.
-
-Auto-close: every time the door opens, the door is winched shut auto_close_s
-(10 s) later if it is still open. A package placed or removed while the door is
-open restarts the countdown. The trigger does not depend on the box being empty
-or on the weight, so each delivery runs the same cycle no matter how many
-packages are already inside.
-Closing the door by hand cancels it. If the latch is still energized when the
-delay ends, the close waits for the relock (the ESP32 refuses to reel in while
-the latch is energized). The ESP32 owns the motion and its safety limits.
-"""
+"""Handle PIN checks, tamper alarms, and automatic door close on the Pi.
+The ESP32 controls motor timing and safety limits."""
 from __future__ import annotations
 
 import logging

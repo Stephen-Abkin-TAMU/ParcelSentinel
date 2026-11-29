@@ -13,11 +13,13 @@ hal/            hardware abstraction layer
   real.py       ESP32-over-USB-serial backend (reader + heartbeat threads)
   mock.py       in-process ESP32 emulation + simulate_*() hooks + demo scenario
 auth/credentials.py   temporary PINs (SQLite, hashed), lockout, attempt log
-controller/app.py     event handling: PIN check -> unlock, tamper alarm, auto door close (state machine goes here)
+controller/app.py     event handling: PIN check -> unlock, tamper alarm, auto door close
+controller/journal.py local device event journal
 controller/main.py    daemon entry point
 firmware/esp32/       ESP32 firmware (PlatformIO); see firmware/esp32/README.md
 DOOR_WINCH.md         automatic door-close winch: wiring, cycle, protocol, safety, bring-up
 tools/bringup.py      hardware bring-up checks
+tools/events.py       read recent device events
 tools/lock_control.py local lock/unlock hardware check
 tools/pins.py         create / list / revoke PINs, show attempts
 deploy/parcelsentinel.service   systemd unit
@@ -37,7 +39,7 @@ decides in `auth/credentials.py`:
 
 - Random 6-digit temporary PINs, stored hashed. Each has a lifetime and a number of uses (default 24 h, 1 use), and can be revoked.
 - `delivery` PINs (for couriers) and `retrieval` PINs (for residents) both open the box whether or not it already holds packages, so several deliveries can arrive before a retrieval. Issue one delivery PIN per courier, or one with `--uses N`.
-- 5 wrong PINs within 5 minutes lock the keypad for 5 minutes. Every attempt is logged with its outcome, and the PIN itself is never logged.
+- 5 wrong PINs within 5 minutes lock the keypad for 5 minutes. Attempts during a lockout do not extend it. Every attempt is logged with its outcome, and the PIN itself is never logged.
 - An accepted PIN unlocks for 8 s (short beep). A rejection gives a long beep, and a lockout a longer one.
 
 ```bash
@@ -63,11 +65,17 @@ PARCELSENTINEL_HAL=mock PARCELSENTINEL_DEMO=1 python -m controller.main   # demo
 
 ## Pi install
 
+The service runs the controller from `/opt/parcelsentinel`. Copy the
+controller directory from the repository checkout to that location.
+The remaining Pi commands start from `/opt/parcelsentinel`.
+
 ```bash
 sudo apt install -y git python3-venv v4l-utils
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin \
      --groups dialout,video sentinel
-sudo git clone <team-repo-url> /opt/parcelsentinel
+git clone https://github.com/Stephen-Abkin-TAMU/ParcelSentinel.git
+sudo mkdir -p /opt/parcelsentinel
+sudo cp -R ParcelSentinel/architecture/parcelsentinel/parcelsentinel/. /opt/parcelsentinel/
 cd /opt/parcelsentinel
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -r requirements.txt
@@ -85,7 +93,9 @@ sudo systemctl stop parcelsentinel 2>/dev/null
 .venv/bin/python tools/bringup.py inputs               # door / package / keypad
 .venv/bin/python tools/bringup.py outputs
 .venv/bin/python tools/bringup.py latch --seconds 2 --test-clamp
-.venv/bin/python tools/bringup.py loadcell --known-g 1000  # tare + two-step calibrate, saved on the ESP32
+.venv/bin/python tools/bringup.py loadcell --known-g 1000  # tare and calibrate
+.venv/bin/python tools/bringup.py winch                # time a close with the door open
+.venv/bin/python tools/bringup.py release --seconds 2  # pay out slack
 ```
 
 ## Local lock control
@@ -103,8 +113,20 @@ sudo -u sentinel .venv/bin/python tools/lock_control.py lock
 sudo systemctl start parcelsentinel
 ```
 
-For a laptop simulation, use `--mock` before the command. The website and
-camera bridge cannot invoke this tool.
+For a laptop simulation, run `python tools/lock_control.py --mock lock` or
+`python tools/lock_control.py --mock unlock --seconds 1`. To select a real
+ESP32 port, pass `--port` before the command.
+
+## Event journal
+
+Read recent device records without opening the ESP32 serial port.
+
+```bash
+sudo -u sentinel .venv/bin/python tools/events.py /var/lib/parcelsentinel/device-events.db
+```
+
+See [Device uploads](../../../docs/DEVICE_UPLOADS.md) to send these records
+to the website.
 
 ## Service
 
@@ -121,7 +143,7 @@ journalctl -u parcelsentinel -f
 2. Flyback diode across the solenoid.
 3. Every unlock auto-relocks and is clamped to a maximum duration. The ESP32 firmware enforces this; the Pi also clamps to `max_unlock_s` and runs a backup relock timer (`hal/base.py`).
 4. The ESP32 locks and refuses UNLOCK when it stops hearing the Pi's heartbeat. HAL close, SIGTERM, and crash exit also send LOCK.
-5. Only an acknowledged UNLOCK command from the Pi's deterministic logic opens the latch (today: a valid PIN in `controller/app.py`). The ESP32 never validates PINs, and the VLM never issues commands.
+5. Only an acknowledged UNLOCK command from the Pi's deterministic logic opens the latch (a valid PIN in `controller/app.py`). The ESP32 never validates PINs, and the VLM never issues commands.
 
 ## Door winch
 

@@ -1,20 +1,5 @@
-"""Temporary PIN credentials and attempt logging (SQLite).
-
-The ESP32 only forwards typed PINs; this module decides whether a PIN opens
-the box. Rules:
-  * PINs are 4-8 digits, generated randomly (6 digits by default).
-  * Each PIN has a purpose, "delivery" or "retrieval". Both are accepted
-    whether or not a package is already in the box, so several deliveries
-    can stack up before a retrieval. A PIN expires after ttl_s and after
-    max_uses successful uses, and can be revoked.
-  * PINs are stored as PBKDF2-HMAC-SHA256 hashes under one per-database salt,
-    so a check costs a single hash plus an index lookup. A 6-digit PIN can't
-    resist offline guessing, so the hash only keeps PINs from being readable
-    at a glance; keep the database file private (the service user owns it).
-  * After max_failures wrong PINs within failure_window_s, every attempt is
-    refused for lockout_s. Attempts made during a lockout don't extend it.
-  * Every attempt is logged with its outcome, never with the PIN.
-"""
+"""Store hashed temporary PINs, apply keypad lockouts, and log attempts.
+Keep the database private because short PINs are easy to guess offline."""
 from __future__ import annotations
 
 import hashlib
@@ -112,7 +97,8 @@ class CredentialStore:
     def close(self) -> None:
         self._db.close()
 
-    # ---- helpers -------------------------------------------------------------
+    # helpers
+
     def _hash(self, pin: str) -> bytes:
         return hashlib.pbkdf2_hmac("sha256", pin.encode(), self._salt, self.iterations)
 
@@ -130,7 +116,8 @@ class CredentialStore:
         rows = self._db.execute("SELECT * FROM credentials WHERE pin_hash = ?", (h,)).fetchall()
         return [c for c in map(self._row, rows) if c.active(now)]
 
-    # ---- management ----------------------------------------------------------
+    # management
+
     def create(self, purpose: str, *, ttl_s: float = 24 * 3600, max_uses: int = 1,
                label: str = "", pin: Optional[str] = None, digits: int = 6) -> tuple:
         """Create a credential. Returns (pin, Credential); the PIN is shown only here."""
@@ -179,7 +166,8 @@ class CredentialStore:
                 "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
-    # ---- checking ------------------------------------------------------------
+    # checking
+
     def locked_out_until(self) -> Optional[float]:
         with self._mutex:
             return self._locked_out_until(self._clock())

@@ -3,7 +3,7 @@
 Arduino-framework firmware for the ELEGOO ESP-32 dev board (model EL-SM-012:
 30-pin, ESP-WROOM-32 module, CP2102 USB-serial chip, USB-C). PlatformIO
 builds it with the generic `esp32dev` target. It owns all physical I/O
-and talks to the Raspberry Pi 4 Model B over USB serial with the
+and talks to the Raspberry Pi 5 over USB serial with the
 newline-delimited JSON protocol in [`hal/protocol.py`](../../hal/protocol.py).
 A USB-A to USB-C data cable (not charge-only) goes from one of the Pi's USB-A
 ports to the board's USB-C port; the Pi's own USB-C port is power input only.
@@ -24,19 +24,18 @@ test/host/fw_sim.cpp            host simulator: the core on stdin/stdout (used b
 ## Pin map
 
 The board's silkscreen labels GPIO *n* as **D*n*** (GPIO18 = D18), so the
-numbers below match the header labels directly. This board has no GPIO16/17
-header pins. Follows `483 Wiring Diagram.pdf` (project root). Rows marked
-*not on diagram* are firmware assignments the diagram doesn't show yet.
+numbers below match the header labels directly. The assignments come from
+[`include/pins.h`](include/pins.h).
 
 | Function | Pin (GPIO = D label) | Notes |
 |---|---|---|
-| Latch MOSFET module IN | 23 | HIGH = energized = unlocked. **10 kΩ pull-down IN→GND required** (*not on diagram*; skip only if the module has one onboard) |
+| Latch MOSFET module IN | 23 | HIGH = energized = unlocked. **10 kΩ pull-down IN→GND required** (onboard or added) |
 | Door reed switch (NC) | 27 | To GND, internal pull-up. Closed door = LOW; open door or cut wire = HIGH |
 | HX711 **A** DT / SCK | 18 / 19 | Load cell A. HX711 VCC to 3V3 |
-| HX711 **B** DT / SCK | 13 / 12 | Load cell B. HX711 VCC to 3V3 (*not on diagram*). **DT must be on D13, not D12**; see below |
+| HX711 **B** DT / SCK | 13 / 12 | Load cell B. HX711 VCC to 3V3. **DT must be on D13, not D12**; see below |
 | Keypad I2C adapter SDA / SCL | 21 / 22 | PCF8574 adapter, VCC to 3V3. Optional OLED can share the bus |
-| Status LED | 25 | *Not on diagram.* Via resistor (~330 Ω) to GND. Blinks fast while the Pi is silent |
-| Active buzzer | 33 | *Not on diagram.* HIGH = on |
+| Status LED | 25 | Via resistor (~330 Ω) to GND. Blinks fast while the Pi is silent |
+| Active buzzer | 33 | HIGH = on |
 | Door winch DRV8871 IN1 / IN2 | 26 / 32 | IN1 = reel in, IN2 = pay out, both = brake. DRV8871 has internal pull-downs. See [`DOOR_WINCH.md`](../../DOOR_WINCH.md) |
 | USB serial to Pi | UART0 (USB) | 115200 baud |
 
@@ -88,6 +87,8 @@ mechanics, the operating cycle and safety rules are in
 
 ## Build, test, flash
 
+Run these commands from the controller directory.
+
 ```bash
 pip install platformio
 cd firmware/esp32
@@ -105,6 +106,8 @@ g++ -std=c++17 -Wall -Wextra -Ilib/sentinel/src test/host/test_core.cpp lib/sent
 `tests/test_firmware_sim.py` in the Python suite compiles `fw_sim` automatically and runs the Pi-side HAL and controller against this core.
 
 ## First-time setup on the box
+
+Run the checks from the controller directory with the service stopped.
 
 1. Flash, then run `tools/bringup.py serial` on the Pi. It should receive a state message and an ack for `PING`.
 2. Run `tools/bringup.py loadcell --known-g 1000`. It tares the empty platform, then asks for the known weight twice: near the edge above cell A (`CALIBRATE` step 1), then above cell B (step 2). The two different load splits let the firmware solve each cell's scale; step 2 fails if the placements split the load too alike or a cell isn't responding. Finally it checks the reading with the weight in the middle. Tare and scales are saved in ESP32 flash (NVS), so they survive reboots. On the very first boot the firmware tares automatically, assuming an empty platform. Calibration from the old single-cell firmware is discarded, so recalibrate after flashing.

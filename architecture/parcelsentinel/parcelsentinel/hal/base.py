@@ -1,15 +1,10 @@
-"""Hardware abstraction layer interface for ParcelSentinel.
+"""HAL interface, event types, and the Pi-side latch safety policy.
 
-Everything above this layer (state machine, app backend, camera logic) talks to
-a HAL instance and consumes Events from its queue. Nothing else talks to the
-ESP32, which is what lets the same controller code run on a laptop against
-MockHAL.
-
-The ESP32 owns the physical I/O and is the primary enforcer of latch safety
-(see hal/protocol.py). This base class adds a second layer on the Pi: unlock
-requests are clamped, a backup relock timer sends LOCK, and close() locks.
-Events are derived here from ESP32 state reports, so every backend produces
-them identically.
+The controller talks only to a HAL instance, so the same code runs against the
+ESP32 or MockHAL, and every backend derives events here from ESP32 state
+reports. The ESP32 is the primary latch-safety enforcer (hal/protocol.py), and
+this class adds a second layer: clamped unlocks, a backup relock timer, and a
+LOCK on close().
 """
 from __future__ import annotations
 
@@ -78,7 +73,8 @@ class HAL(ABC):
         self._relock_timer: Optional[threading.Timer] = None
         self._closed = False
 
-    # ---- transport each backend must provide -----------------------------
+    # transport each backend must provide
+
     @abstractmethod
     def _send_command(self, cmd: str, **args) -> dict:
         """Send a command and return its ack. Raise HALError if none arrives."""
@@ -86,7 +82,8 @@ class HAL(ABC):
     @abstractmethod
     def _close_backend(self) -> None: ...
 
-    # ---- state reported by the ESP32 ---------------------------------------
+    # state reported by the ESP32
+
     def _get(self, key: str, default):
         with self._state_mutex:
             return default if self._state is None else self._state[key]
@@ -157,7 +154,8 @@ class HAL(ABC):
             log.warning("ESP32 link lost; ESP32 will hold the latch locked")
         self._emit(EventType.LINK_RESTORED if up else EventType.LINK_LOST)
 
-    # ---- shared behaviour --------------------------------------------------
+    # shared behaviour
+
     def _emit(self, etype: EventType, data: Optional[dict] = None) -> None:
         log.debug("event %s", etype.value)
         self.events.put(Event(etype, data=data or {}))

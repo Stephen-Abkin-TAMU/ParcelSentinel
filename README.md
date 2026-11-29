@@ -2,56 +2,73 @@
 
 Texas A&M CSCE 483 capstone · Team GateKeepers
 
-A resident dashboard prototype demonstrating package status, individual video-event reports, and a master report that connects evidence across time. Hosted by the existing Cloudflare Worker setup.
+ParcelSentinel is a lockable package cabinet with a resident website. A Raspberry
+Pi 5 and an ESP32 run the keypad, latch, load cells, reed switch and door winch.
+The website shows camera clips with an AI summary for each event, a master report
+across the latest five events, and whether a package is in the cabinet.
 
 Website: [parcelsentinel.stephen122204.workers.dev](https://parcelsentinel.stephen122204.workers.dev/)
 
-## Camera event pilot
+## What runs where
 
-Open [ParcelSentinel](https://parcelsentinel.stephen122204.workers.dev/) and continue with Google using **csce483gate@gmail.com**. The main dashboard includes saved clips, event reports, and a master report. Other accounts are rejected by the server. No website password is shown or stored; the former demo and workspace-key logins are retired. See [Google sign-in setup](docs/GOOGLE_SIGNIN.md).
+| Part | Location | Role |
+| --- | --- | --- |
+| Cloudflare Worker | `src/`, `public/`, `wrangler.jsonc` | Google sign-in, private clip storage, event and master reports, Cabinet status |
+| Camera bridge | `scripts/camera_bridge.py` (Mac) | Reads Reolink person-alert emails from Gmail (read-only) and uploads each clip with sampled frames |
+| Pi controller | `architecture/parcelsentinel/parcelsentinel/` | PIN checks, latch safety, tamper alarm, automatic door close, local event journal |
+| ESP32 firmware | `architecture/parcelsentinel/parcelsentinel/firmware/esp32/` | All physical I/O and the firmware safety rules |
+| Device uploader | `scripts/device_uploader.py` (Pi) | Sends the controller's event journal to the website |
 
-The archive keeps clips until you delete them, with 900 MB reserved for media and metadata within the existing free database. Each full MP4 can be up to 8 MiB. Analysis samples up to six frames from the first 30 seconds. The Master report combines the latest five retained events. Deleting a website clip frees storage and prevents re-import.
+Physical lock authority stays with the Pi controller and the ESP32. The website,
+the camera bridge and the model never command the latch or the winch.
 
-A local read-only Gmail bridge checks for clips about every five seconds in watch mode. The website can play a clip as soon as it is saved, while the model prepares the report. Daily allowances are 100 event-report attempts and ten master-report attempts per UTC day. Excess clips stay queued for analysis. Imports pause if the archive fills.
+## Website
 
-See [camera setup and validation](docs/CAMERA_PILOT.md) for bridge operation and current deployment status. Local development and branch previews keep ingestion and AI disabled. No paid plan has been added.
+Sign in with Google using **csce483gate@gmail.com**. The server rejects every
+other account. See [Google sign-in](docs/GOOGLE_SIGNIN.md).
 
-## Run locally
+- **Overview and Video library** list saved clips. Each clip has an event summary
+  written by Llama 3.2 11B Vision on Cloudflare Workers AI from up to six frames
+  sampled in the first 30 seconds.
+- **Master report** summarizes the latest five saved events and flags possible
+  tampering.
+- **Cabinet** shows **Package there** or **Package not there** from the latest
+  load reading or package event sent by the Pi.
+- The authenticated device API exposes recent telemetry from the Pi's event journal.
+- `/demo/` is a fictional walkthrough with illustrated clips and handwritten
+  reports. It uses the same Google session. See
+  [the demo walkthrough](docs/PROTOTYPE_DESIGN.md).
 
-To connect the Pi's event journal to the website, follow
-[Device uploads](docs/DEVICE_UPLOADS.md). Overview and Cabinet show hardware
-activity. The Cabinet tab can also show package presence, package weight when
-available, and total load when the Pi sends a current reading.
+Clips stay until you delete them. The archive reserves 900 MB for media and
+metadata, and each MP4 can be up to 8 MiB. The website allows 100 event reports
+and ten master reports per UTC day. Clips that arrive after the allowance is used
+stay queued for analysis. Deleting a clip frees its storage and prevents it from
+being imported again.
 
-For the staged hardware-to-website integration work, see
-[the integration plan](docs/INTEGRATION_PLAN.md). Run `npm run test:integration`
-for an offline software baseline; hardware acceptance is tracked separately.
+## Camera bridge
 
-For local hardware lock control, connect the ESP32 running the project's
-`architecture/parcelsentinel/parcelsentinel/firmware/esp32` firmware by USB.
-Stop the `parcelsentinel` controller service first if it is running; the tool
-needs sole use of the serial port. From this repository's root:
+The bridge runs on a Mac and checks Gmail about every five seconds in watch mode:
 
 ```sh
-python -m pip install pyserial
-python scripts/lock_control.py --port /dev/ttyUSB0 lock
-python scripts/lock_control.py --port /dev/ttyUSB0 unlock --seconds 5
+python3 -m venv .venv
+.venv/bin/pip install -r scripts/camera-requirements.txt
+.venv/bin/python -u scripts/camera_bridge.py --use-keychain --watch
 ```
 
-On Windows, replace `/dev/ttyUSB0` with the ESP32's port, such as `COM3`.
-Without `--port`, the tool uses `PARCELSENTINEL_SERIAL`, then `/dev/ttyUSB0`.
-Unlock automatically relocks after the granted duration, capped by the
-existing HAL and firmware. Success reports the controller's acknowledgement,
-not independent proof that the mechanical latch moved. Restart the controller
-service after testing. To simulate without hardware or dependencies:
+See [the camera guide](docs/CAMERA_PILOT.md) for credentials, report rules and
+reanalysis.
 
-```sh
-python scripts/lock_control.py --mock lock
-python scripts/lock_control.py --mock unlock --seconds 1
-```
+## Pi controller and Cabinet telemetry
 
-This is a trusted local operator tool; see the
-[controller guide](architecture/parcelsentinel/parcelsentinel/README.md#local-lock-control).
+Install, bring-up, PIN management and the latch safety invariants are in the
+[controller guide](architecture/parcelsentinel/parcelsentinel/README.md), along
+with [local lock control](architecture/parcelsentinel/parcelsentinel/README.md#local-lock-control).
+See the [ESP32 pin map](architecture/parcelsentinel/parcelsentinel/firmware/esp32/README.md#pin-map)
+and [door winch guide](architecture/parcelsentinel/parcelsentinel/DOOR_WINCH.md)
+for wiring. Follow [Device uploads](docs/DEVICE_UPLOADS.md) to send the Pi's
+event journal to the website.
+
+## Run the website locally
 
 Requires a current Node.js installation.
 
@@ -60,39 +77,62 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Wrangler (usually `http://localhost:8787`). Configure a separate local Google test client and session secret as described in `docs/GOOGLE_SIGNIN.md`. Authentication fails closed when unconfigured.
+Open the URL printed by Wrangler (usually `http://localhost:8787`). `npm run dev`
+keeps camera ingestion and AI disabled. Sign-in needs a separate local Google
+test client and session secret, as described in
+[Google sign-in](docs/GOOGLE_SIGNIN.md). Without them, authentication fails closed.
 
-## Professor demo walkthrough
+## Tests
 
-1. Sign in with the project Google account, open `/demo/` directly (its dashboard link is temporarily hidden), and show the fictional box state: locked, lid closed, package collected.
-2. Open one of the four sample clips. Play or scrub its illustrated sequence and click the ordered evidence to see the sample sensors change.
-3. Review the event's report, observations, and access record.
-4. Open **Master report** to follow delivery → passerby → denied access → authorized pickup. Evidence links open the corresponding event report.
-5. Use **Video library** to search or filter the four events. Reports can be downloaded as text, and the master report can be printed.
+```sh
+npm run test:auth          # Google token and session checks
+npm run test:camera        # camera archive, reports and media
+npm run test:device        # device uploads and Cabinet status
+npm run test:bridge        # camera bridge and device uploader (Python)
+npm run test:demo          # browser smoke test of /demo/ (needs Chrome or Edge)
+npm run test:integration   # all website, bridge, controller and firmware-simulator suites
+```
 
-All activity in the walkthrough at `/demo/` is fictional sample data dated October 12, 2026. Clips are illustrated simulations and reports are handwritten examples. It shares the main site's server-verified Google session. Real reports and videos live on the main dashboard; the real view does not claim connected sensor or lock state.
+The controller suite also runs on its own with
+`python -m pytest -q architecture/parcelsentinel/parcelsentinel/tests`. Its
+firmware simulator tests need `g++`. `npm run test:integration` writes logs and a
+summary to the ignored `.wrangler/integration/` folder. These tests use
+fixtures only and do not exercise real hardware or production.
 
-## Files and integration boundaries
+## Configuration
 
-- `public/demo-data.js`: sample status, event types, ordered sensor evidence, and report content.
-- `public/index.html` and `public/live/`: Google sign-in and the real camera dashboard, library, and master report.
-- `src/auth.js`: Google token verification, exact account restriction, signed sessions, and logout.
-- `public/app.js`: the protected fictional walkthrough and simulated clip playback.
-- `public/styles.css`: responsive light/green design and print layout. Google Fonts are optional; local sans-serif fallbacks work without network access.
-- `src/index.js`: existing Worker API and static asset fallback. `/api/secret-check` checks configuration without returning a secret value.
-- `wrangler.jsonc`: existing Cloudflare Worker and asset configuration.
-- `docs/PROTOTYPE_DESIGN.md`: implementation decisions, data contract, visual direction, limitations, and future integration roadmap.
+Copy `.env.example` to `.env` (or `.dev.vars.example` to `.dev.vars`) for local
+development. Wrangler ignores `.env` when `.dev.vars` exists, so use one.
 
-No frontend build is needed. The integrated camera pilot provides bounded private media, Google authentication, and model inference. Physical lock authority remains with the local controller.
+| Name | Used for |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | Google sign-in client (public identifier) |
+| `SESSION_SECRET` | Signs website sessions, at least 32 characters |
+| `CAMERA_INGEST_KEY` | Camera bridge uploads, at least 32 characters |
+| `DEVICE_INGEST_KEY` | Pi device uploads, at least 32 characters |
+| `TEST_SECRET` | Optional, reported only as configured or not by `/api/secret-check` |
 
-## Future environment variables and secrets
-
-A gitignored `.env` has been created locally with empty future placeholders. On a new checkout, copy `.env.example` to `.env`. Google sign-in needs `GOOGLE_CLIENT_ID` and a random `SESSION_SECRET`; ingestion needs `CAMERA_INGEST_KEY`. Other placeholders remain reserved.
-
-Wrangler supports local `.env` files. If `.dev.vars` exists, it takes precedence and `.env` is not loaded; choose one format. `.dev.vars.example` is supplied as an alternative. See [Cloudflare's local environment guide](https://developers.cloudflare.com/workers/local-development/environment-variables/).
-
-For the deployed backend, add the actual values in **Cloudflare dashboard → Workers & Pages → ParcelSentinel → Settings → Variables and Secrets → Add**, choosing **Secret** for keys and tokens. Match the variable names expected by the backend. The local `.env` is not automatically uploaded or used by production. See [Cloudflare's secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/).
+`CAMERA_INGEST_ENABLED` and `CAMERA_AI_ENABLED` are set in `wrangler.jsonc`.
+Branch previews keep both off. For production, add secrets in **Cloudflare
+dashboard → Workers & Pages → ParcelSentinel → Settings → Variables and
+Secrets**, choosing **Secret**. Local files are never uploaded. See Cloudflare's
+guides to [local variables](https://developers.cloudflare.com/workers/local-development/environment-variables/)
+and [secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
 
 ## Deployment
 
-The existing automatic deployment from GitHub `main` remains in place. For an authorized manual deployment, use `npm run deploy`. Runtime secrets stay in Cloudflare or uncommitted local environment files.
+Pushes to GitHub `main` deploy automatically through Cloudflare. For a manual
+deployment, run `npm run deploy`.
+
+## Repository layout
+
+- `src/index.js`: Worker entry, routing and the static-asset fallback.
+- `src/auth.js`: Google token verification, the single-account allowlist and signed sessions.
+- `src/camera.js`: camera archive Durable Object, report prompts and checks, master report.
+- `src/device.js`: device upload validation and Cabinet status storage.
+- `src/http.js`: bounded request reading and constant-time secret comparison.
+- `public/index.html`, `public/live/`: sign-in page and the camera dashboard.
+- `public/demo/`, `public/app.js`, `public/demo-data.js`, `public/styles.css`: the fictional walkthrough.
+- `scripts/`: camera bridge, device uploader and test runners.
+- `tests/`: website and bridge tests.
+- `architecture/parcelsentinel/parcelsentinel/`: Pi controller, ESP32 firmware and their tests.

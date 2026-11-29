@@ -105,7 +105,7 @@ def test_demo_scenario_end_to_end(rig):
     assert [a["reason"] for a in store.recent_attempts()] == ["ok", "ok"]
 
 
-# ---- automatic door close (winch) --------------------------------------------
+# automatic door close (winch)
 
 class FakeClock:
     def __init__(self):

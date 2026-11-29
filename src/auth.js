@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
+import { readLimited } from './http.js';
 
 export const ALLOWED_EMAIL = 'csce483gate@gmail.com';
 const SESSION = '__Host-parcel_session';
@@ -37,18 +38,6 @@ export async function verifyGoogleCredential(credential, clientId, nonce, keys =
   if (payload.email !== ALLOWED_EMAIL || payload.email_verified !== true || !payload.sub || payload.nonce !== nonce || (payload.azp && payload.azp !== clientId)) throw new Error('Account not allowed');
   return payload;
 }
-async function boundedJson(request) {
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error('Missing body');
-  const chunks = []; let length = 0;
-  while (true) {
-    const { value, done } = await reader.read(); if (done) break;
-    length += value.length;
-    if (length > 12000) { await reader.cancel(); throw new Error('Body too large'); }
-    chunks.push(value);
-  }
-  return JSON.parse(await new Blob(chunks).text());
-}
 export async function authRoute(request, env) {
   const url = new URL(request.url), path = url.pathname;
   if (!path.startsWith('/api/auth/')) return null;
@@ -71,7 +60,7 @@ export async function authRoute(request, env) {
     if (request.headers.get('Origin') !== url.origin) return json({ error: 'Same-origin sign-in required.' }, 403);
     try {
       const challenge = await verified(readCookie(request, CHALLENGE), env, url.origin, 'signin');
-      const input = await boundedJson(request);
+      const input = JSON.parse(await (await readLimited(request, 12000)).text());
       if (typeof input.credential !== 'string') throw new Error('Missing credential');
       const identity = await verifyGoogleCredential(input.credential, env.GOOGLE_CLIENT_ID, challenge.nonce);
       const headers = new Headers({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });

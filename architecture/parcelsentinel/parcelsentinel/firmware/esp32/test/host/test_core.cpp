@@ -304,7 +304,7 @@ static void test_two_cell_scale() {
   CHECK(!sentinel::solveTwoCellScale(a, 0, b, 1000, f));
 }
 
-// ---- door winch --------------------------------------------------------------
+// door winch
 
 using sentinel::WinchDrive;
 

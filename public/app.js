@@ -16,8 +16,6 @@
     report: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/>',
     sparkle: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM20 2v4M18 4h4"/>',
     logout: '<path d="M9 4H5v16h4M10 12h11m-4-4 4 4-4 4"/>',
-    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>',
-    eyeOff: '<path d="m3 3 18 18M10 5c7-1 12 7 12 7a23 23 0 0 1-4 4M6 6c-3 2-4 6-4 6s4 7 10 7c2 0 3-1 4-1M10 10a3 3 0 0 0 4 4"/>',
     key: '<circle cx="8" cy="8" r="5"/><path d="m12 12 9 9m-4-4 3-3m-6 0 3-3"/>',
     play: '<path d="m9 5 11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -36,7 +34,6 @@
   const duration = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2,"0")}`;
   const typeFor = event => data.types[event.type] || { label:event.type, color:"gray", icon:"info" };
   const badge = event => { const type = typeFor(event); return `<span class="badge ${type.color}"><span class="dot"></span>${escape(type.label)}</span>`; };
-  let authenticated = true; // The Worker protects this sample walkthrough with Google SSO.
   let currentEvent = null;
   let elapsed = 0;
   let timer = null;
@@ -120,7 +117,6 @@
   function render() {
     if (dialog.open) dialog.close();
     stopPlayback();
-    if (!authenticated) { location.replace("/"); return; }
     const route = location.hash === "#videos" ? "videos" : location.hash === "#master" ? "master" : "overview";
     const titles = {overview:"Overview", videos:"Video library", master:"Master report"};
     document.title = `${titles[route]} · ParcelSentinel`;
@@ -158,7 +154,7 @@
 
   function openEvent(id) {
     const event = data.events.find(event=>event.id===id);
-    if (!event || !authenticated) return;
+    if (!event) return;
     stopPlayback(); currentEvent=event; elapsed=0;
     dialog.innerHTML = `<header class="dialog-header"><div><div class="eyebrow">Event report · ${event.id} · ${data.shortDate}</div><h2 id="dialog-title">${event.title}</h2></div><button class="icon-btn" data-action="close-dialog" aria-label="Close event report">${icon("close")}</button></header><div class="dialog-body"><section class="dialog-media" aria-label="Simulated clip and sensor evidence"><div class="video-stage"><div id="player-scene"></div><span class="camera-overlay"><span class="dot"></span>CAM 01 · SIMULATED CLIP</span><span class="video-step-label" id="video-step-label"></span></div><div class="player-controls"><button class="icon-btn" id="player-play" data-action="play" aria-label="Play simulated clip">${icon("play")}</button><input type="range" id="player-seek" aria-label="Simulated clip position in seconds" min="0" max="${event.duration}" step="1" value="0" /><span class="player-time" id="player-time"></span></div><p class="simulated-notice">${icon("info")}Illustrated sequence · Placeholder for future video footage</p><div class="sensor-snapshot"><div class="eyebrow">Sample sensors at this moment</div><div class="sensor-row"><span>Lid</span><strong id="sensor-lid"></strong></div><div class="sensor-row"><span>Package</span><strong id="sensor-package"></strong></div><div class="sensor-row"><span>Lock / access</span><strong id="sensor-lock"></strong></div><div class="sensor-row"><span>Event access record</span><strong>${event.authentication}</strong></div></div></section><section class="dialog-report" aria-label="Sample event analysis"><div class="dialog-report-meta">${badge(event)}<time datetime="${event.timestamp}">${event.time} CDT</time></div><h3>What happened</h3><p>${event.report}</p><h3>Key observations</h3><ul class="findings">${event.findings.map(text=>`<li>${icon("check")}<span>${text}</span></li>`).join("")}</ul><h3>The ordered evidence</h3><ol class="event-evidence">${event.steps.map(step=>`<li><button class="evidence-step" data-seek="${step.at}"><span class="evidence-time">${duration(step.at)}</span><span><strong>${step.label}</strong><small>${step.detail}</small></span></button></li>`).join("")}</ol></section></div><footer class="dialog-footer"><span>${icon("info")}Sample report · No AI model connected</span><button class="btn" data-action="download-event">${icon("download")}Download report</button></footer>`;
     dialog.showModal();

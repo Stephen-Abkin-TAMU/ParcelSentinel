@@ -1,9 +1,8 @@
-"""Hardware constants for the Pi side. Single source of truth: keep this in sync
-with the interface doc (hal/protocol.py) and the ESP32 firmware.
+"""Pi-side serial and timing constants, kept in sync with hal/protocol.py and the ESP32 firmware.
 
-The ESP32 owns every physical I/O pin (load cell/HX711, reed switch, keypad,
-latch MOSFET, LED, buzzer), so the Pi has no GPIO pin map. The ESP32 pin
-assignments live in firmware/esp32/include/pins.h."""
+The ESP32 owns every physical I/O pin, so the Pi has no GPIO map. Pin
+assignments live in firmware/esp32/include/pins.h.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -34,41 +34,26 @@
     <section id="workspace" tabindex="-1" hidden>
       <div class="heading page-heading"><div><p class="eyebrow" id="page-context">Front Door / Reolink</p><h1 id="page-title">Camera activity</h1><p id="page-subtitle" class="muted">Recent clips and their event summaries.</p></div></div>
       <section class="collection-strip" aria-label="Camera collection status"><div><span id="collection-description">Loading camera events…</span><strong id="collection-state" hidden></strong></div><details class="collection-info"><summary>Details</summary><div><p id="budget"></p><p>The camera bridge must be running to receive new clips. This page updates automatically.</p><p>Reports use up to six frames from the first 30 seconds of each clip. Watch the full clip for context.</p></div></details></section>
-      <section id="cabinet-load" class="master cabinet-sensor" data-state="unknown" aria-labelledby="cabinet-load-title" hidden>
-        <div class="sensor-visual" aria-hidden="true">
-          <div class="sensor-illustration">
-            <span class="sensor-platform"></span>
-            <div class="sensor-parcel">
-              <span class="parcel-top"></span><span class="parcel-front"></span><span class="parcel-side"></span>
-              <span class="parcel-tape"></span><span class="parcel-tape-end"></span><span class="parcel-label"></span>
-            </div>
-          </div>
-        </div>
-        <div class="sensor-content">
-          <h2 id="cabinet-load-title">Load sensor</h2>
-          <div class="sensor-presence" role="status">
-            <span class="sensor-presence-icon" aria-hidden="true"></span><span id="package-presence">Package status unknown</span>
-          </div>
-          <dl class="cabinet-readings">
-            <div class="sensor-live-weight">
-              <dt>Live weight</dt><dd id="cabinet-total">—</dd><dd class="muted">Total platform load</dd>
-            </div>
-            <div id="package-weight-reading" hidden><dt>Package weight</dt><dd id="package-weight">—</dd></div>
-          </dl>
-          <p id="cabinet-status" class="muted">Waiting for a load sensor reading.</p>
-        </div>
-      </section>
-      <section id="device-panel" class="master" aria-labelledby="device-title">
-        <h2 id="device-title">Box activity</h2>
-        <p id="device-status" class="muted" role="status">Loading hardware events…</p>
-        <p class="muted">Recorded sensor and keypad activity from the cabinet.</p>
-        <ol id="device-events" class="device-events"></ol>
+      <section id="cabinet-load" class="cabinet-display" data-state="empty" aria-label="Cabinet" hidden>
+        <h1>
+          <svg class="cabinet-package-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm-8 4.5 8 4.5 8-4.5M12 12v9M8 5.25l8 4.5"/></svg>
+          <span id="package-presence" role="status">Package not there</span>
+        </h1>
       </section>
       <section id="stats" class="stats" aria-label="Workspace overview"><div><span>Saved videos</span><strong id="saved-count">—</strong></div><div><span>Event reports</span><strong id="report-count">—</strong></div><div><span>Latest saved event</span><strong id="latest-event">—</strong></div></section>
       <section id="master-panel" class="master" aria-labelledby="master-title" hidden>
         <div class="heading"><div><h2 id="master-title">Latest five videos</h2><p id="master-coverage" class="muted"></p></div><button id="generate-master" disabled>Generate report</button></div>
+        <div id="master-assessment" class="master-assessment" hidden>
+          <strong id="master-outcome"></strong>
+          <span id="master-counts"></span>
+        </div>
+        <h3 class="master-section-title">Overall summary</h3>
         <p id="master-summary" aria-live="polite">Loading report…</p>
-        <div class="master-footer"><details><summary>Report details</summary><div id="master-evidence" hidden><h3>Source events</h3><ol id="master-sources"></ol></div><p class="muted">Summarizes the saved event reports, not the full videos. Separate events may involve unrelated people and activity. Sensor and access records are unavailable.</p><p id="master-provenance" class="muted"></p></details><button id="download-master" class="text-button" hidden>Download report</button></div>
+        <section id="master-evidence" aria-labelledby="master-events-title" hidden>
+          <h3 id="master-events-title" class="master-section-title">Individual events</h3>
+          <ol id="master-sources"></ol>
+        </section>
+        <div class="master-footer"><details><summary>Report details</summary><p class="muted">The status and counts cover only these saved clips. The overall summary uses their individual reports.</p><p id="master-provenance" class="muted"></p></details><div class="report-actions"><button id="download-master" class="text-button" hidden>Download report</button></div></div>
       </section>
       <section id="library"><div class="heading library-heading"><h2 id="library-title">Recent events</h2><div class="library-tools"><a id="view-all" href="#videos" hidden>View all videos <span aria-hidden="true">→</span></a><label class="search-label" for="event-search" hidden><span class="sr-only">Search loaded events</span><input id="event-search" type="search" placeholder="Search loaded events…"></label></div></div><div id="events"></div><div id="library-error" class="empty-state" hidden><h3>Events could not be loaded</h3><p>Check your connection. Updates will retry automatically.</p></div><div id="empty-library" class="empty-state" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg><h3>No saved videos</h3><p id="empty-description"></p></div><div id="no-results" class="empty-state" hidden><h3>No matching events</h3><p>Try a camera name, date, or word from a report.</p><button id="clear-search" class="secondary">Clear search</button></div><div id="library-pages" class="heading" hidden><p id="page-count" class="muted"></p><button id="load-more" class="secondary" hidden>Load more videos</button></div></section>
       <footer class="workspace-footer" id="camera-footer"><span>AI reports may miss details. Review the original clip.</span><span>Built with Llama · Cloudflare Workers AI</span></footer>
@@ -78,7 +63,7 @@
     <h2 id="delete-title">Delete this clip?</h2><p id="delete-target"></p><p id="delete-description">Permanently deletes this website’s video, sampled frames, and event report. Any master report containing it is cleared. Gmail attachments and Mac downloads remain.</p><p class="muted">This cannot be undone. Deleting a clip frees website storage.</p><p id="delete-error" role="alert"></p><div class="dialog-actions"><button id="cancel-delete" class="secondary" autofocus>Keep clip</button><button id="confirm-delete" class="danger">Delete permanently</button></div>
   </dialog>
   <template id="event-template">
-    <article class="event"><div class="event-heading"><div class="event-identity"><h3 class="time"></h3><span class="camera"></span><span class="detection">Person detected</span></div><button class="delete text-button">Delete clip</button></div><div class="event-grid"><div class="clip"><video controls preload="none" playsinline></video><p class="muted duration"></p><details><summary>Sampled frames</summary><img class="frames" loading="lazy" alt="Ordered frames sampled from this clip, labeled with their timestamps"></details></div><section class="report"><h4>Event summary</h4><p class="summary"></p><ol class="observations"></ol><div class="report-footer"><details class="report-details"><summary>Report details</summary><ul class="uncertainties"></ul><p class="muted provenance"></p></details><button class="download text-button" hidden>Download report</button></div></section></div></article>
+    <article class="event"><div class="event-heading"><div class="event-identity"><h3 class="time"></h3><span class="camera"></span><span class="detection">Person detected</span></div><button class="delete text-button">Delete clip</button></div><div class="event-grid"><div class="clip"><video controls preload="none" playsinline></video><p class="muted duration"></p><details><summary>Sampled frames</summary><img class="frames" loading="lazy" alt="Ordered frames sampled from this clip, labeled with their timestamps"></details></div><section class="report"><h4>Event summary</h4><p class="event-type" hidden></p><p class="summary"></p><ol class="observations"></ol><div class="report-footer"><details class="report-details"><summary>Report details</summary><ul class="uncertainties"></ul><p class="muted provenance"></p></details><div class="report-actions"><button class="download text-button" hidden>Download report</button></div></div></section></div></article>
   </template>
 </body>
 </html>
